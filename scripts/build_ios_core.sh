@@ -49,10 +49,11 @@ build_slice() {
 		-DCMAKE_OSX_DEPLOYMENT_TARGET="$MIN_IOS" \
 		-DCMAKE_BUILD_TYPE=Release \
 		-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
+		-DHAVE_POPCOUNT32=0 \
 		-DLIBMGBA_ONLY=ON -DM_CORE_GB=OFF -DM_CORE_GBA=ON \
 		-DBUILD_STATIC=ON -DBUILD_SHARED=OFF -DENABLE_SCRIPTING=OFF \
 		>"$dir.cmake.log" 2>&1 || { tail -40 "$dir.cmake.log" >&2; echo "cmake falhou ($name)" >&2; exit 1; }
-	cmake --build "$dir/cmake" --target mgba -j "$(sysctl -n hw.ncpu)" \
+	cmake --build "$dir/cmake" --target mgba -j "$(sysctl -n hw.ncpu)" -- -k \
 		>"$dir.build.log" 2>&1 || { tail -40 "$dir.build.log" >&2; echo "build do mGBA falhou ($name)" >&2; exit 1; }
 
 	# A ponte é compilada com as mesmas definições e pastas de include do mGBA.
