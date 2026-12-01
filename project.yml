@@ -1,0 +1,47 @@
+# Projeto Xcode gerado com XcodeGen (https://github.com/yonaskolb/XcodeGen):
+#   brew install xcodegen && xcodegen generate
+# Antes, rode scripts/build_ios_core.sh para criar Frameworks/GBABridge.xcframework.
+name: GBAEmu
+
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+  developmentLanguage: pt-BR
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    CODE_SIGN_STYLE: Automatic
+
+targets:
+  GBAEmu:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes:
+          - Info.plist
+          - GBAEmu-Bridging-Header.h
+    dependencies:
+      - framework: Frameworks/GBABridge.xcframework
+        embed: false
+        link: true
+    settings:
+      base:
+        # Troque pelo seu identificador (precisa ser único na sua conta Apple) e escolha o seu Team
+        # em Signing & Capabilities.
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.gbaemu
+        INFOPLIST_FILE: App/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        SWIFT_OBJC_BRIDGING_HEADER: App/GBAEmu-Bridging-Header.h
+        HEADER_SEARCH_PATHS: "$(inherited) $(SRCROOT)/Bridge"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ENABLE_BITCODE: NO
+        SWIFT_EMIT_LOC_STRINGS: NO

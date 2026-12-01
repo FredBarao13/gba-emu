@@ -1,0 +1,128 @@
+import Foundation
+import Combine
+
+/// Key bits, identical to the GBAB_KEY_* constants of the C bridge.
+enum Key {
+    static let a: UInt32 = 1 << 0
+    static let b: UInt32 = 1 << 1
+    static let select: UInt32 = 1 << 2
+    static let start: UInt32 = 1 << 3
+    static let right: UInt32 = 1 << 4
+    static let left: UInt32 = 1 << 5
+    static let up: UInt32 = 1 << 6
+    static let down: UInt32 = 1 << 7
+    static let r: UInt32 = 1 << 8
+    static let l: UInt32 = 1 << 9
+}
+
+enum SoftResetCombo: String, CaseIterable, Identifiable {
+    case abStartSelect
+    case lrStartSelect
+    case startSelect
+    case off
+
+    var id: String { return rawValue }
+
+    var label: String {
+        switch self {
+        case .abStartSelect: return "A + B + Start + Select (como no console)"
+        case .lrStartSelect: return "L + R + Start + Select"
+        case .startSelect: return "Start + Select"
+        case .off: return "Desligado"
+        }
+    }
+
+    var mask: UInt32 {
+        switch self {
+        case .abStartSelect: return Key.a | Key.b | Key.start | Key.select
+        case .lrStartSelect: return Key.l | Key.r | Key.start | Key.select
+        case .startSelect: return Key.start | Key.select
+        case .off: return 0
+        }
+    }
+}
+
+enum FastForwardMode: String, CaseIterable, Identifiable {
+    case toggle
+    case hold
+
+    var id: String { return rawValue }
+
+    var label: String {
+        switch self {
+        case .toggle: return "Tocar para ligar/desligar"
+        case .hold: return "Segurar para acelerar"
+        }
+    }
+}
+
+/// User preferences, stored in UserDefaults.
+final class SettingsStore: ObservableObject {
+    private let defaults = UserDefaults.standard
+
+    // Fast forward
+    @Published var ffSpeed: Double { didSet { defaults.set(ffSpeed, forKey: "ffSpeed") } }
+    @Published var ffUnlimited: Bool { didSet { defaults.set(ffUnlimited, forKey: "ffUnlimited") } }
+    @Published var ffMode: FastForwardMode { didSet { defaults.set(ffMode.rawValue, forKey: "ffMode") } }
+    @Published var muteWhileFF: Bool { didSet { defaults.set(muteWhileFF, forKey: "muteWhileFF") } }
+
+    // Soft reset
+    @Published var softResetCombo: SoftResetCombo { didSet { defaults.set(softResetCombo.rawValue, forKey: "softResetCombo") } }
+    @Published var softResetHold: Double { didSet { defaults.set(softResetHold, forKey: "softResetHold") } }
+
+    // Screen and controls
+    @Published var smoothScreen: Bool { didSet { defaults.set(smoothScreen, forKey: "smoothScreen") } }
+    @Published var haptics: Bool { didSet { defaults.set(haptics, forKey: "haptics") } }
+    @Published var controlsOpacity: Double { didSet { defaults.set(controlsOpacity, forKey: "controlsOpacity") } }
+    @Published var controlsScale: Double { didSet { defaults.set(controlsScale, forKey: "controlsScale") } }
+
+    // Behaviour
+    @Published var autoResume: Bool { didSet { defaults.set(autoResume, forKey: "autoResume") } }
+    @Published var respectSilentSwitch: Bool { didSet { defaults.set(respectSilentSwitch, forKey: "respectSilentSwitch") } }
+    @Published var swapControllerAB: Bool { didSet { defaults.set(swapControllerAB, forKey: "swapControllerAB") } }
+
+    static let speedPresets: [Double] = [1.5, 2, 3, 4, 6, 8, 12, 16]
+
+    init() {
+        let d = UserDefaults.standard
+        d.register(defaults: [
+            "ffSpeed": 4.0,
+            "ffUnlimited": false,
+            "ffMode": FastForwardMode.toggle.rawValue,
+            "muteWhileFF": true,
+            "softResetCombo": SoftResetCombo.abStartSelect.rawValue,
+            "softResetHold": 1.0,
+            "smoothScreen": true,
+            "haptics": true,
+            "controlsOpacity": 0.6,
+            "controlsScale": 1.0,
+            "autoResume": true,
+            "respectSilentSwitch": false,
+            "swapControllerAB": false,
+        ])
+        ffSpeed = min(32, max(1.1, d.double(forKey: "ffSpeed")))
+        ffUnlimited = d.bool(forKey: "ffUnlimited")
+        ffMode = FastForwardMode(rawValue: d.string(forKey: "ffMode") ?? "") ?? .toggle
+        muteWhileFF = d.bool(forKey: "muteWhileFF")
+        softResetCombo = SoftResetCombo(rawValue: d.string(forKey: "softResetCombo") ?? "") ?? .abStartSelect
+        softResetHold = min(5, max(0.3, d.double(forKey: "softResetHold")))
+        smoothScreen = d.bool(forKey: "smoothScreen")
+        haptics = d.bool(forKey: "haptics")
+        controlsOpacity = min(1, max(0.2, d.double(forKey: "controlsOpacity")))
+        controlsScale = min(1.4, max(0.7, d.double(forKey: "controlsScale")))
+        autoResume = d.bool(forKey: "autoResume")
+        respectSilentSwitch = d.bool(forKey: "respectSilentSwitch")
+        swapControllerAB = d.bool(forKey: "swapControllerAB")
+    }
+
+    /// 0 = unlimited (what the bridge expects), otherwise the multiplier.
+    var effectiveFFSpeed: Float {
+        return ffUnlimited ? 0 : Float(ffSpeed)
+    }
+
+    var ffLabel: String {
+        if ffUnlimited { return "máx" }
+        let text = ffSpeed == ffSpeed.rounded() ? String(Int(ffSpeed)) : String(format: "%.1f", ffSpeed)
+        return text + "x"
+    }
+}

@@ -1,0 +1,90 @@
+# Compila o app num Mac da nuvem (GitHub Actions) e gera o GBAEmu.ipa, sem precisar de Mac.
+# Como usar: aba "Actions" do repositório > "Build iOS (.ipa)" > "Run workflow".
+# Quando terminar, baixe o arquivo "GBAEmu-ipa" na parte de baixo da página da execução.
+name: Build iOS (.ipa)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    # Mac com chip Apple (arm64). Se o GitHub aposentar este rótulo, troque por macos-latest.
+    runs-on: macos-15
+    timeout-minutes: 60
+
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v4
+
+      - name: Preparar
+        run: |
+          mkdir -p build
+          # Arquivos enviados pelo Windows perdem a permissão de execução.
+          chmod +x scripts/*.sh
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          cmake --version
+
+      - name: Instalar o XcodeGen
+        run: brew install xcodegen
+
+      - name: Compilar o núcleo mGBA para iPhone
+        env:
+          GBAB_DEVICE_ONLY: "1"
+        run: scripts/build_ios_core.sh 2>&1 | tee build/1-nucleo.log
+
+      - name: Gerar o projeto do Xcode
+        run: xcodegen generate 2>&1 | tee build/2-xcodegen.log
+
+      - name: Compilar o app
+        run: |
+          xcodebuild \
+            -project GBAEmu.xcodeproj \
+            -scheme GBAEmu \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/dd \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build/3-app.log
+
+      - name: Montar o .ipa
+        run: |
+          APP="build/dd/Build/Products/Release-iphoneos/GBAEmu.app"
+          test -d "$APP" || { echo "App não encontrado em $APP"; exit 1; }
+          rm -rf build/ipa && mkdir -p build/ipa/Payload
+          cp -R "$APP" build/ipa/Payload/
+          (cd build/ipa && zip -qry GBAEmu.ipa Payload)
+          ls -lh build/ipa/GBAEmu.ipa
+
+      - name: Guardar o .ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: GBAEmu-ipa
+          path: build/ipa/GBAEmu.ipa
+          if-no-files-found: error
+
+      - name: Resumo dos erros (se o build falhou)
+        if: failure()
+        run: |
+          {
+            echo "## O build falhou. Copie as linhas abaixo e envie para o Claude:"
+            echo
+            echo '```'
+            grep -hE "error:|Error:|falhou|failed" build/*.log 2>/dev/null | sort -u | head -60 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Guardar os logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs
+          path: build/*.log
+          if-no-files-found: ignore

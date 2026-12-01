@@ -1,0 +1,7 @@
+build/
+Frameworks/*.xcframework
+*.xcodeproj
+DerivedData/
+.DS_Store
+*.sav
+*.gba
