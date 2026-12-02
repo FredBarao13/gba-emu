@@ -907,15 +907,22 @@ int gbab_link_local(GBAB* a, GBAB* b) {
 	l->g[1] = b;
 	mCoreThreadInterrupt(&a->thread);
 	mCoreThreadInterrupt(&b->thread);
-	/* The lockstep driver cannot adopt a port that is already in multi-play
-	 * mode (the master would never see the slave as ready). */
-	struct GBA* gbaA = a->core->board;
-	struct GBA* gbaB = b->core->board;
-	if (gbaA->sio.mode == GBA_SIO_MULTI || gbaB->sio.mode == GBA_SIO_MULTI) {
-		mCoreThreadContinue(&b->thread);
-		mCoreThreadContinue(&a->thread);
-		free(l);
-		return GBAB_ERR_BUSY;
+	/* Real games (FireRed, Emerald...) leave the serial port in multi-play mode even in the
+	 * overworld, and the lockstep driver only learns about a mode when it is switched. So drop any
+	 * game that is in multi-play mode back to normal mode first, attach the driver, and then put
+	 * the mode bits back: to the driver it looks exactly like the game switching to multi-play
+	 * itself. Entering the Cable Club re-initializes the port anyway. */
+	struct GBA* gba[2] = {a->core->board, b->core->board};
+	uint16_t modeBits[2] = {0, 0};
+	bool wasMulti[2] = {false, false};
+	int k;
+	for (k = 0; k < 2; ++k) {
+		if (gba[k]->sio.mode == GBA_SIO_MULTI) {
+			wasMulti[k] = true;
+			modeBits[k] = gba[k]->sio.siocnt & 0x3000;
+			gba[k]->sio.siocnt &= ~0x3000;
+			GBASIOWriteRCNT(&gba[k]->sio, gba[k]->sio.rcnt);
+		}
 	}
 	GBASIOLockstepCoordinatorInit(&l->coord);
 	int i;
@@ -930,6 +937,12 @@ int gbab_link_local(GBAB* a, GBAB* b) {
 		l->attached[i] = true;
 		g->linkKind = LINK_LOCAL;
 		g->local = l;
+	}
+	for (k = 0; k < 2; ++k) {
+		if (wasMulti[k]) {
+			gba[k]->sio.siocnt |= modeBits[k];
+			GBASIOWriteRCNT(&gba[k]->sio, gba[k]->sio.rcnt);
+		}
 	}
 	mCoreThreadContinue(&b->thread);
 	mCoreThreadContinue(&a->thread);
