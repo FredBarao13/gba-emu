@@ -42,6 +42,23 @@ enum SoftResetCombo: String, CaseIterable, Identifiable {
     }
 }
 
+/// How the game screen is rotated. Only applies inside a game; the rest of the app always follows the device.
+enum OrientationMode: String, CaseIterable, Identifiable {
+    case auto
+    case portrait
+    case landscape
+
+    var id: String { return rawValue }
+
+    var label: String {
+        switch self {
+        case .auto: return "Automática (segue o aparelho)"
+        case .portrait: return "Sempre em retrato"
+        case .landscape: return "Sempre em paisagem"
+        }
+    }
+}
+
 enum FastForwardMode: String, CaseIterable, Identifiable {
     case toggle
     case hold
@@ -69,12 +86,19 @@ final class SettingsStore: ObservableObject {
     // Soft reset
     @Published var softResetCombo: SoftResetCombo { didSet { defaults.set(softResetCombo.rawValue, forKey: "softResetCombo") } }
     @Published var softResetHold: Double { didSet { defaults.set(softResetHold, forKey: "softResetHold") } }
+    /// When on, the combination resets the game the moment it is pressed, without holding it.
+    @Published var softResetInstant: Bool { didSet { defaults.set(softResetInstant, forKey: "softResetInstant") } }
 
     // Screen and controls
     @Published var smoothScreen: Bool { didSet { defaults.set(smoothScreen, forKey: "smoothScreen") } }
     @Published var haptics: Bool { didSet { defaults.set(haptics, forKey: "haptics") } }
     @Published var controlsOpacity: Double { didSet { defaults.set(controlsOpacity, forKey: "controlsOpacity") } }
     @Published var controlsScale: Double { didSet { defaults.set(controlsScale, forKey: "controlsScale") } }
+    @Published var orientationMode: OrientationMode { didSet { defaults.set(orientationMode.rawValue, forKey: "orientationMode") } }
+    /// Landscape only: the picture fills (almost) the whole screen, with the buttons drawn over it.
+    @Published var landscapeFullscreen: Bool { didSet { defaults.set(landscapeFullscreen, forKey: "landscapeFullscreen") } }
+    /// 0 = original 3:2 proportion, 1 = stretched to the full width of the screen.
+    @Published var landscapeStretch: Double { didSet { defaults.set(landscapeStretch, forKey: "landscapeStretch") } }
 
     // Behaviour
     @Published var autoResume: Bool { didSet { defaults.set(autoResume, forKey: "autoResume") } }
@@ -92,10 +116,14 @@ final class SettingsStore: ObservableObject {
             "muteWhileFF": true,
             "softResetCombo": SoftResetCombo.abStartSelect.rawValue,
             "softResetHold": 1.0,
+            "softResetInstant": false,
             "smoothScreen": true,
             "haptics": true,
             "controlsOpacity": 0.6,
             "controlsScale": 1.0,
+            "orientationMode": OrientationMode.auto.rawValue,
+            "landscapeFullscreen": false,
+            "landscapeStretch": 0.0,
             "autoResume": true,
             "respectSilentSwitch": false,
             "swapControllerAB": false,
@@ -106,13 +134,22 @@ final class SettingsStore: ObservableObject {
         muteWhileFF = d.bool(forKey: "muteWhileFF")
         softResetCombo = SoftResetCombo(rawValue: d.string(forKey: "softResetCombo") ?? "") ?? .abStartSelect
         softResetHold = min(5, max(0.3, d.double(forKey: "softResetHold")))
+        softResetInstant = d.bool(forKey: "softResetInstant")
         smoothScreen = d.bool(forKey: "smoothScreen")
         haptics = d.bool(forKey: "haptics")
         controlsOpacity = min(1, max(0.2, d.double(forKey: "controlsOpacity")))
         controlsScale = min(1.4, max(0.7, d.double(forKey: "controlsScale")))
+        orientationMode = OrientationMode(rawValue: d.string(forKey: "orientationMode") ?? "") ?? .auto
+        landscapeFullscreen = d.bool(forKey: "landscapeFullscreen")
+        landscapeStretch = min(1, max(0, d.double(forKey: "landscapeStretch")))
         autoResume = d.bool(forKey: "autoResume")
         respectSilentSwitch = d.bool(forKey: "respectSilentSwitch")
         swapControllerAB = d.bool(forKey: "swapControllerAB")
+    }
+
+    /// How long the soft-reset combination must stay down, in milliseconds (0 = reset at once).
+    var softResetHoldMilliseconds: Int {
+        return softResetInstant ? 0 : Int((softResetHold * 1000).rounded())
     }
 
     /// 0 = unlimited (what the bridge expects), otherwise the multiplier.

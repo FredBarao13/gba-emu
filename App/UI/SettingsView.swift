@@ -9,6 +9,7 @@ struct SettingsView: View {
             fastForwardSection
             softResetSection
             screenSection
+            orientationSection
             behaviourSection
             Section {
                 Text("BIOS opcional: copie o arquivo gba_bios.bin para a pasta BIOS do app (app Arquivos > No meu iPhone > GBA Emu > BIOS). Sem ele, o emulador usa uma BIOS interna compatível.")
@@ -87,21 +88,28 @@ struct SettingsView: View {
                 }
             }
             if settings.softResetCombo != .off {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text("Tempo segurando")
-                        Spacer()
-                        Text(String(format: "%.1f s", settings.softResetHold))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
+                Toggle("Reiniciar na hora, sem segurar", isOn: $settings.softResetInstant)
+                if !settings.softResetInstant {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("Tempo segurando")
+                            Spacer()
+                            Text(String(format: "%.1f s", settings.softResetHold))
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                        Slider(value: $settings.softResetHold, in: 0.3...5, step: 0.1)
                     }
-                    Slider(value: $settings.softResetHold, in: 0.3...5, step: 0.1)
                 }
             }
         } header: {
             Text("Soft reset")
         } footer: {
-            Text("Segure a combinação para reiniciar o jogo, como no console. Enquanto a combinação está apertada, o jogo não recebe esses botões. Também há o item Soft reset no menu.")
+            if settings.softResetCombo != .off && settings.softResetInstant {
+                Text("Atenção: com \"sem segurar\", o jogo reinicia no instante em que a combinação é apertada, e o que não foi salvo dentro do jogo se perde. Com uma combinação curta, como Start + Select, é fácil reiniciar sem querer. Enquanto a combinação está apertada, o jogo não recebe esses botões. Também há o item Soft reset no menu.")
+            } else {
+                Text("Segure a combinação para reiniciar o jogo, como no console. Enquanto a combinação está apertada, o jogo não recebe esses botões. Também há o item Soft reset no menu.")
+            }
         }
     }
 
@@ -134,6 +142,40 @@ struct SettingsView: View {
         } header: {
             Text("Tela e controles")
         }
+    }
+
+    // MARK: - Orientation and full screen
+
+    private var orientationSection: some View {
+        Section {
+            Picker("Orientação do jogo", selection: $settings.orientationMode) {
+                ForEach(OrientationMode.allCases) { mode in
+                    Text(mode.label).tag(mode)
+                }
+            }
+            Toggle("Tela cheia em paisagem", isOn: $settings.landscapeFullscreen)
+            if settings.landscapeFullscreen {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Esticar a imagem")
+                        Spacer()
+                        Text(stretchLabel)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    Slider(value: $settings.landscapeStretch, in: 0...1, step: 0.05)
+                }
+            }
+        } header: {
+            Text("Orientação e tela cheia")
+        } footer: {
+            Text("A orientação vale só dentro do jogo. Na tela cheia (só em paisagem), a imagem ocupa toda a altura da tela e os botões ficam por cima dela. Em 0% a imagem mantém a proporção original do GBA, com faixas pretas nas laterais; quanto mais você estica, mais ela preenche a largura, e mais distorcida fica.")
+        }
+    }
+
+    private var stretchLabel: String {
+        let percent = Int((settings.landscapeStretch * 100).rounded())
+        return percent == 0 ? "0% (proporção original)" : "\(percent)%"
     }
 
     // MARK: - Behaviour

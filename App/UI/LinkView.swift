@@ -39,12 +39,25 @@ struct LinkView: View {
         .onAppear(perform: prepareDefaults)
         .alert("Novo save para o jogador 2", isPresented: $showNewProfile) {
             TextField("Nome do save", text: $newProfileName)
-            Button("Criar") {
-                createProfile()
+            if canCopyProgress {
+                Button("Criar com o progresso do jogo 1") {
+                    createProfile(copyProgress: true)
+                }
+                Button("Criar vazio (começa do zero)") {
+                    createProfile(copyProgress: false)
+                }
+            } else {
+                Button("Criar") {
+                    createProfile(copyProgress: false)
+                }
             }
             Button("Cancelar", role: .cancel) {}
         } message: {
-            Text("O save novo começa vazio. Para jogar com um save que você já tem, importe o arquivo .sav em Tela inicial > Saves.")
+            if canCopyProgress {
+                Text("\"Com o progresso\" copia o save atual do jogo 1 para o novo: o novo save começa no mesmo ponto do jogo, com o mesmo treinador e as mesmas coisas. \"Vazio\" começa um jogo do zero. Depois de criado, os dois saves são independentes.")
+            } else {
+                Text("O save novo começa vazio. Para jogar com um save que você já tem, importe o arquivo .sav em Tela inicial > Saves. (Copiar o progresso do jogo 1 só é possível quando o jogador 2 usa o mesmo jogo.)")
+            }
         }
     }
 
@@ -156,10 +169,29 @@ struct LinkView: View {
         }
     }
 
-    private func createProfile() {
+    /// The progress of player 1 can only be copied into a save of the same game (same cartridge code).
+    private var canCopyProgress: Bool {
+        guard let game = partnerGame else { return false }
+        return game.code == session.primary.game.code
+    }
+
+    private func createProfile(copyProgress: Bool) {
         guard let game = partnerGame else { return }
         let name = newProfileName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
+        if copyProgress && canCopyProgress {
+            // The running game keeps its save in memory-mapped storage: write it out first so the
+            // copy is exactly what the game has now.
+            session.primary.engine.flushSave()
+            do {
+                let created = try library.addProfile(game.id, name: name, copyingProgressFrom: session.primary.saveURL)
+                partnerProfile = created
+                errorText = nil
+            } catch {
+                errorText = error.localizedDescription
+            }
+            return
+        }
         if let created = library.addProfile(game.id, name: name) {
             partnerProfile = created
             errorText = nil

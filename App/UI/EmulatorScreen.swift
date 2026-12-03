@@ -17,7 +17,9 @@ struct EmulatorScreen: View {
             let landscape = proxy.size.width > proxy.size.height
             ZStack {
                 Color.black.ignoresSafeArea()
-                if landscape {
+                if landscape && settings.landscapeFullscreen {
+                    fullscreenLayout
+                } else if landscape {
                     landscapeLayout
                 } else {
                     portraitLayout
@@ -36,6 +38,16 @@ struct EmulatorScreen: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(session.errorMessage ?? "")
+        }
+        .onAppear {
+            OrientationController.shared.enterGame(mode: settings.orientationMode)
+        }
+        .onChange(of: settings.orientationMode) { mode in
+            OrientationController.shared.enterGame(mode: mode)
+        }
+        .onDisappear {
+            // Also covered by HomeView's onDismiss; doing it twice is harmless.
+            OrientationController.shared.leaveGame()
         }
         .onChange(of: scenePhase) { phase in
             switch phase {
@@ -87,6 +99,34 @@ struct EmulatorScreen: View {
                 .ignoresSafeArea()
             topBar
                 .frame(maxWidth: 430)
+                .frame(height: 38)
+        }
+    }
+
+    /// Landscape with the picture as big as possible: it takes the whole height and the controls
+    /// are drawn on top of it. The stretch setting (0...1) goes from the original 3:2 shape
+    /// (0) to the full width of the screen (1).
+    private var fullscreenLayout: some View {
+        ZStack(alignment: .top) {
+            GeometryReader { proxy in
+                let fullWidth = proxy.size.width
+                let fullHeight = proxy.size.height
+                // Original 3:2 picture using the whole height (or the whole width if the
+                // screen is too square for that, as on some iPads).
+                let baseWidth = min(fullHeight * aspect, fullWidth)
+                let baseHeight = baseWidth / aspect
+                let amount = CGFloat(min(max(settings.landscapeStretch, 0), 1))
+                let width = baseWidth + amount * (fullWidth - baseWidth)
+                ScreenView(session: session, smooth: settings.smoothScreen, stretch: true)
+                    .frame(width: width, height: baseHeight)
+                    .position(x: fullWidth / 2, y: fullHeight / 2)
+            }
+            .ignoresSafeArea()
+            // Controls sit above the picture; the top bar above the controls (see landscapeLayout).
+            ControlsView(session: session, settings: settings, landscape: true)
+                .ignoresSafeArea()
+            topBar
+                .padding(.horizontal, 12)
                 .frame(height: 38)
         }
     }

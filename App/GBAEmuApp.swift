@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct GBAEmuApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var library = GameLibrary()
     @StateObject private var settings = SettingsStore()
 

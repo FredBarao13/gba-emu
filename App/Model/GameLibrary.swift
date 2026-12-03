@@ -43,9 +43,18 @@ enum LibraryError: LocalizedError {
     case notAGBA
     case zipUnsupported
     case copyFailed(String)
+    case profileExists
+    case progressUnavailable
+    case progressCopyFailed(String)
 
     var errorDescription: String? {
         switch self {
+        case .profileExists:
+            return "Já existe um save com esse nome."
+        case .progressUnavailable:
+            return "O jogo 1 ainda não tem progresso salvo. Salve dentro do jogo (pelo menu do jogo) e tente de novo."
+        case .progressCopyFailed(let message):
+            return "Não foi possível copiar o progresso: \(message)"
         case .badSize:
             return "O arquivo tem um tamanho inválido para uma ROM de GBA."
         case .notAGBA:
@@ -275,6 +284,35 @@ final class GameLibrary: ObservableObject {
         games[index].profiles.append(clean)
         persist()
         return clean
+    }
+
+    /// Creates a save that starts with the progress of another save file of the same game
+    /// (`source` is the running game's .sav, already flushed to the disk by the caller).
+    /// If the new name was used by an old save file that is still on the disk, that file is
+    /// backed up first. On any failure the profile is not created.
+    func addProfile(_ id: UUID, name: String, copyingProgressFrom source: URL) throws -> String {
+        guard let index = games.firstIndex(where: { $0.id == id }) else {
+            throw LibraryError.progressCopyFailed("jogo não encontrado")
+        }
+        guard let data = try? Data(contentsOf: source), !data.isEmpty else {
+            throw LibraryError.progressUnavailable
+        }
+        guard let created = addProfile(id, name: name) else {
+            throw LibraryError.profileExists
+        }
+        let game = games[index]
+        let destination = game.saveURL(profile: created)
+        let base = game.baseName(profile: created)
+        do {
+            SaveBackups.snapshot(saveURL: destination, baseName: base, reason: "antes-de-importar-progresso")
+            try data.write(to: destination, options: .atomic)
+            // A resume point of an older save under this name does not belong to the new progress.
+            StateStore(baseName: base).deleteAutoState()
+        } catch {
+            removeProfile(id, name: created, deleteFiles: false)
+            throw LibraryError.progressCopyFailed(error.localizedDescription)
+        }
+        return created
     }
 
     func removeProfile(_ id: UUID, name: String, deleteFiles: Bool) {

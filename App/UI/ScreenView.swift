@@ -6,17 +6,22 @@ import UIKit
 struct ScreenView: UIViewRepresentable {
     let session: EmulatorSession
     let smooth: Bool
+    /// true = the picture is stretched to the exact size of the view (fullscreen with stretch);
+    /// false = the picture keeps its 3:2 shape inside the view.
+    var stretch: Bool = false
 
     func makeUIView(context: Context) -> GameScreenUIView {
         let view = GameScreenUIView()
         view.source = session
         view.smooth = smooth
+        view.stretch = stretch
         return view
     }
 
     func updateUIView(_ view: GameScreenUIView, context: Context) {
         view.source = session
         view.smooth = smooth
+        view.stretch = stretch
     }
 
     static func dismantleUIView(_ view: GameScreenUIView, coordinator: ()) {
@@ -41,6 +46,10 @@ final class GameScreenUIView: UIView {
 
     var smooth = true {
         didSet { applyFilter() }
+    }
+
+    var stretch = false {
+        didSet { layer.contentsGravity = stretch ? .resize : .resizeAspect }
     }
 
     private var displayLink: CADisplayLink?

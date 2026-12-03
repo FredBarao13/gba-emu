@@ -65,7 +65,9 @@ struct HomeView: View {
                 alertMessage = error.localizedDescription
             }
         }
-        .fullScreenCover(item: $session) { current in
+        .fullScreenCover(item: $session, onDismiss: {
+            OrientationController.shared.leaveGame()
+        }) { current in
             EmulatorScreen(session: current, settings: settings, onExit: {
                 session = nil
             })

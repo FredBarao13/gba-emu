@@ -51,6 +51,8 @@ struct MenuView: View {
                 } footer: {
                     if settings.softResetCombo == .off {
                         Text("O atalho de botões está desligado (Ajustes).")
+                    } else if settings.softResetInstant {
+                        Text("Atalho: aperte \(settings.softResetCombo.label). O jogo reinicia na hora, sem precisar segurar.")
                     } else {
                         Text("Atalho: segure \(settings.softResetCombo.label) por \(holdText) segundos.")
                     }

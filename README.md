@@ -18,7 +18,10 @@ Não precisa de Mac nem de conta de desenvolvedor paga. O app expira a cada 7 di
 **Jogo**
 - Roda ROMs `.gba` (testado com Pokémon FireRed e com ROMs de teste). BIOS interna do mGBA, ou a sua `gba_bios.bin`, se você copiar.
 - Som com sincronização pelo áudio. Imagem com suavização opcional.
-- Funciona em **retrato e paisagem**.
+- Funciona em **retrato e paisagem**. Em *Ajustes* você escolhe a **orientação do jogo**: automática, sempre retrato ou sempre paisagem
+  (a trava vale só dentro do jogo; a tela inicial continua girando normalmente).
+- **Tela cheia em paisagem**: a imagem ocupa toda a altura da tela e os botões ficam por cima dela. Um controle de **"Esticar a imagem"**
+  (0% a 100%) vai da proporção original 3:2 (0%) até preencher a largura inteira (100%, com distorção).
 
 **Controles**
 - Botões na tela no **layout do GBA** (direcional, A, B, L, R, Start e Select), fáceis de tocar.
@@ -51,10 +54,15 @@ Não precisa de Mac nem de conta de desenvolvedor paga. O app expira a cada 7 di
 
 **Soft reset**
 - Segure **A + B + Start + Select** por 1 segundo (combinação e tempo configuráveis), como no console. Também no menu.
+- Ou ligue **"Reiniciar na hora, sem segurar"** em *Ajustes*: basta apertar a combinação e o jogo reinicia no mesmo instante.
 
 **Link / troca (cabo virtual)**
 - **Conectar comigo mesmo**: dois jogos no mesmo aparelho, para trocar entre **jogos diferentes** (FireRed e Emerald) ou entre
   **dois saves do mesmo jogo**. O botão **J1/J2** alterna qual você vê e controla.
+- Ao criar o **save do jogador 2**, dá para escolher **"Criar com o progresso do jogo 1"** (copia o save atual, só se for o mesmo jogo) ou
+  **"Criar vazio"**. Útil para trocar com um save seu que está no mesmo ponto do jogo. A cópia vira um save independente; o save que já existia
+  nunca é sobrescrito. Atenção: o save copiado tem o **mesmo treinador** (nome e número), então Pokémon trocados entre eles podem não ser tratados
+  como "de outro treinador" pelo jogo.
 - **Outro aparelho por Bluetooth / Wi-Fi local**: um cria a sala, o outro entra.
 
 ---

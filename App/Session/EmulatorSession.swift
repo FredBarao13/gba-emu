@@ -177,7 +177,7 @@ final class EmulatorSession: ObservableObject, Identifiable {
     }
 
     private var holdMilliseconds: Int {
-        return Int((settings.softResetHold * 1000).rounded())
+        return settings.softResetHoldMilliseconds
     }
 
     // MARK: - The player on screen
