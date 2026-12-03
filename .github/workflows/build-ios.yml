@@ -1,12 +1,19 @@
 # Compila o app num Mac da nuvem (GitHub Actions) e gera o GBAEmu.ipa, sem precisar de Mac.
 # Como usar: aba "Actions" do repositório > "Build iOS (.ipa)" > "Run workflow".
 # Quando terminar, baixe o arquivo "GBAEmu-ipa" na parte de baixo da página da execução.
+# Para PUBLICAR o .ipa para outras pessoas: aba "Releases" > "Draft a new release" > crie uma tag (ex.: v1.0) >
+# "Publish release". Este workflow roda sozinho e anexa o GBAEmu.ipa a essa release.
 name: Build iOS (.ipa)
 
 on:
   workflow_dispatch:
   push:
     branches: [main, master]
+  release:
+    types: [published]
+
+permissions:
+  contents: write
 
 defaults:
   run:
@@ -69,6 +76,12 @@ jobs:
           name: GBAEmu-ipa
           path: build/ipa/GBAEmu.ipa
           if-no-files-found: error
+
+      - name: Anexar o .ipa à release (só quando a execução vem de uma release)
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" build/ipa/GBAEmu.ipa --clobber --repo "${{ github.repository }}"
 
       - name: Resumo dos erros (se o build falhou)
         if: failure()
