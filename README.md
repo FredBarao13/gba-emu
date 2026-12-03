@@ -1,4 +1,4 @@
-# GBA Emu: emulador de Game Boy Advance nativo para iPhone
+# GBA Emulator: emulador de Game Boy Advance nativo para iPhone
 
 App iOS nativo (Swift + SwiftUI/UIKit) sobre o núcleo **mGBA**, compilado como biblioteca estática com uma ponte em C.
 Feito para jogar Pokémon FireRed, Emerald e qualquer outro jogo de GBA no iPhone, com botões na tela, cheats, avanço rápido,
