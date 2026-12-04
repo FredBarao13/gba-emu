@@ -23,6 +23,11 @@ struct PlayerSlot {
     }
 }
 
+enum PendingConfirmation: Equatable {
+    case quickLoad(slot: Int)
+    case softReset
+}
+
 enum SessionError: LocalizedError {
     case engineUnavailable
     case sameSave
@@ -70,6 +75,8 @@ final class EmulatorSession: ObservableObject, Identifiable {
     @Published private(set) var toast: String?
     @Published private(set) var resumedAutomatically = false
     @Published private(set) var controllerConnected = false
+    /// A question waiting for the player's answer (shown as an alert over the game).
+    @Published private(set) var pendingConfirmation: PendingConfirmation?
 
     /// Alert shown by the screen.
     @Published var errorMessage: String?
@@ -592,6 +599,77 @@ final class EmulatorSession: ObservableObject, Identifiable {
 
     func deleteState(slot: Int) {
         stateStore.delete(slot: slot)
+    }
+
+    // MARK: - Quick save / quick load / confirmations (on-screen buttons)
+
+    /// Saves in the slot chosen in Settings (fixed, or rotating through the first slots).
+    func quickSave() {
+        guard !closed else { return }
+        guard linkMode == .none else {
+            showToast("Save rápido indisponível durante o link")
+            return
+        }
+        let slot = QuickSlots.saveSlot(rotating: settings.quickSaveRotating,
+                                       fixedSlot: settings.quickSaveSlot,
+                                       poolSize: settings.quickRotationSlots,
+                                       existing: stateStore.existingSlotDates())
+        saveState(slot: slot)
+    }
+
+    /// Loads the slot chosen in Settings (fixed, or the most recent one), asking first unless
+    /// the player turned the question off.
+    func requestQuickLoad() {
+        guard !closed else { return }
+        guard linkMode == .none else {
+            showToast("Carregar rápido indisponível durante o link")
+            return
+        }
+        let existing = stateStore.existingSlotDates()
+        guard let slot = QuickSlots.loadSlot(mostRecent: settings.quickLoadMostRecent,
+                                             fixedSlot: settings.quickLoadSlot,
+                                             existing: existing) else {
+            if settings.quickLoadMostRecent {
+                showToast("Nenhum estado salvo para carregar")
+            } else {
+                showToast("O slot \(QuickSlots.clamp(settings.quickLoadSlot)) está vazio")
+            }
+            return
+        }
+        if settings.quickLoadConfirm {
+            askConfirmation(.quickLoad(slot: slot))
+        } else {
+            loadState(slot: slot)
+        }
+    }
+
+    /// The on-screen Soft reset button (the button chord does not ask).
+    func requestSoftReset() {
+        guard !closed else { return }
+        if settings.softResetButtonConfirm {
+            askConfirmation(.softReset)
+        } else {
+            softReset()
+        }
+    }
+
+    private func askConfirmation(_ confirmation: PendingConfirmation) {
+        pendingConfirmation = confirmation
+        // The game waits while the question is on screen.
+        setMenuOpen(true)
+    }
+
+    func resolveConfirmation(accepted: Bool) {
+        guard let pending = pendingConfirmation else { return }
+        pendingConfirmation = nil
+        setMenuOpen(false)
+        guard accepted else { return }
+        switch pending {
+        case .quickLoad(let slot):
+            loadState(slot: slot)
+        case .softReset:
+            softReset()
+        }
     }
 
     /// Writes the resume point. It is only used on the next launch if the .sav is still exactly

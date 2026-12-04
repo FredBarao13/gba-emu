@@ -9,15 +9,20 @@ import UIKit
 final class OrientationController {
     static let shared = OrientationController()
 
-    /// What the app delegate tells iOS it supports.
-    private(set) var currentMask: UIInterfaceOrientationMask
+    /// What the app delegate tells iOS it supports: the layout editor's choice, if it is open,
+    /// otherwise the rule of the game (or free rotation outside a game).
+    var currentMask: UIInterfaceOrientationMask {
+        return editorMask ?? baseMask
+    }
 
+    private var baseMask: UIInterfaceOrientationMask
+    private var editorMask: UIInterfaceOrientationMask?
     private let freeMask: UIInterfaceOrientationMask
 
     private init() {
         let free: UIInterfaceOrientationMask = UIDevice.current.userInterfaceIdiom == .pad ? .all : .allButUpsideDown
         freeMask = free
-        currentMask = free
+        baseMask = free
     }
 
     private func mask(for mode: OrientationMode) -> UIInterfaceOrientationMask {
@@ -30,16 +35,25 @@ final class OrientationController {
 
     /// Called when a game is open (and again whenever the setting changes).
     func enterGame(mode: OrientationMode) {
-        apply(mask(for: mode))
+        baseMask = mask(for: mode)
+        apply()
     }
 
     /// Called when the game is closed: back to free rotation.
     func leaveGame() {
-        apply(freeMask)
+        baseMask = freeMask
+        apply()
     }
 
-    private func apply(_ newMask: UIInterfaceOrientationMask) {
-        currentMask = newMask
+    /// The button editor can force portrait or landscape so both can be edited, whatever the
+    /// game's own rule is. nil gives control back.
+    func setEditorOverride(_ mask: UIInterfaceOrientationMask?) {
+        editorMask = mask
+        apply()
+    }
+
+    private func apply() {
+        let newMask = currentMask
         // iOS reads the supported orientations lazily, so it must be told to ask again.
         for scene in UIApplication.shared.connectedScenes {
             guard let windowScene = scene as? UIWindowScene else { continue }

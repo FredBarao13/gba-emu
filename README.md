@@ -27,6 +27,15 @@ Não precisa de Mac nem de conta de desenvolvedor paga. O app expira a cada 7 di
 - Botões na tela no **layout do GBA** (direcional, A, B, L, R, Start e Select), fáceis de tocar.
 - **Multitoque**: cada dedo é rastreado separadamente (A+B, direcional + A etc.).
 - Tamanho e opacidade dos botões, vibração ao tocar e suavização da imagem em *Ajustes*.
+- **Editor de botões** (Menu > *Editar botões na tela*, ou *Ajustes > Botões na tela*): arraste cada botão para onde quiser, dê a cada um o **seu próprio tamanho**
+  (além do tamanho geral dos Ajustes), **remova** os que não usa e **adicione** botões extras: avanço rápido, salvar rápido, carregar rápido, soft reset, Menu,
+  J1/J2 (para o link comigo mesmo) e **Turbo A / Turbo B** (aperta o botão várias vezes por segundo enquanto você segura).
+  Um botão nunca fica fora da tela nem em cima de outro, e o botão **Resetar** (volta ao layout original) está sempre à mão.
+- **Layouts com nome**: cada layout guarda retrato e paisagem juntos. Escolha um **layout para todos os jogos** e, se quiser, **um layout só para um jogo**.
+  Os layouts ficam em arquivos (`Arquivos > No meu iPhone > GBA Emu > Layouts`), então dá para fazer backup. O layout *Original* não pode ser apagado nem alterado.
+- A **barra do topo** (Menu e avanço rápido) pode ser escondida, mas só se o layout tiver o seu próprio botão Menu, para você nunca ficar sem acesso ao menu.
+- **Salvar e carregar rápido**: salvar num slot fixo ou **rotativo** (usa os primeiros slots, sempre o mais antigo), carregar o slot escolhido ou o **estado mais recente**,
+  com **pergunta de confirmação** ao carregar (dá para desligar). O botão de soft reset da tela também pergunta antes, por padrão.
 - **Controles Bluetooth** (MFi, DualSense, Xbox): direita = A, baixo = B (dá para trocar), Menu = Start, Opções = Select, Y ou gatilho direito = avanço rápido.
 
 **Biblioteca**
@@ -73,6 +82,7 @@ Não precisa de Mac nem de conta de desenvolvedor paga. O app expira a cada 7 di
 |---|---|
 | Núcleo mGBA + ponte C (`Bridge/`) | Compilado e testado no Linux (`scripts/test_linux.sh`, inclusive com ASAN/UBSAN): execução, teclas, vídeo, pausa, velocidade, save states, cheats, link local, troca de jogador 1/2, link por rede, soft reset, persistência dos saves. |
 | Swift sem tela (`App/Model`, `App/Engine`, `App/Session`) | Typecheck no Linux com o compilador Swift e, depois, compilado no SDK real do iOS. |
+| Lógica dos botões e layouts (`ControlsLayout.swift`, `LayoutRepository.swift`, `QuickSlots.swift`) | Testada no Linux com `scripts/test_layout_linux.sh` (posições, limites da tela, sem sobreposição, arquivos de layout, slots do save rápido). |
 | Telas (`App/UI`) | Compiladas e linkadas com Xcode 16.4 / SDK iOS 18.5 no Mac da nuvem do GitHub (`.github/workflows/build-ios.yml`). |
 | No iPhone | **Funcionando no iPhone do autor**, incluindo a **troca de Pokémon entre dois saves do mesmo jogo**. O **link por Bluetooth/Wi-Fi entre dois aparelhos** ainda **não foi testado em dois aparelhos reais**. |
 
@@ -93,7 +103,8 @@ Bluetooth e Wi-Fi ligados (permita a rede local na primeira vez).
 
 ## Limitações conhecidas
 - Link só como **cabo** (emula o cabo Link). **Não** emula o Adaptador Sem Fio (RFU) nem a Union Room de FireRed/LeafGreen.
-- Durante o link entre aparelhos, o jogo não pode ser pausado nem acelerado.
+- Durante o link entre aparelhos, o jogo não pode ser pausado nem acelerado. Salvar e carregar rápido também não funcionam durante o link.
+- Os botões do editor não podem se sobrepor: se não houver espaço livre para adicionar um botão, diminua ou remova algum outro.
 - Save states ficam desativados enquanto há link ativo. Cheats valem só para o jogo 1.
 - ROMs compactadas (`.zip`) não são aceitas: importe o `.gba`.
 - Sensores de cartucho (luz solar do Boktai, giroscópio do WarioWare Twisted, tilt) não são suportados.
@@ -108,8 +119,8 @@ Bluetooth e Wi-Fi ligados (permita a rede local na primeira vez).
 Bridge/     ponte C sobre o mGBA (gbab.h/.c) + camada de link por rede (gbab_netlink)
 App/        Model (biblioteca, saves, estados, cheats, ajustes), Engine (núcleo, áudio, transporte),
             Session (uma partida), UI (SwiftUI/UIKit)
-scripts/    build_ios_core.sh (mGBA -> xcframework), test_linux.sh, fetch_mgba.sh, split_pairing.py, ícone e ROM de teste
-Tests/      test_gbab.c (núcleo e ponte) e swift-shims/ (typecheck no Linux)
+scripts/    build_ios_core.sh (mGBA -> xcframework), test_linux.sh, test_layout_linux.sh, fetch_mgba.sh, split_pairing.py, ícone e ROM de teste
+Tests/      test_gbab.c (núcleo e ponte), LayoutTests/ (layouts dos botões) e swift-shims/ (typecheck no Linux)
 project.yml projeto do Xcode (XcodeGen)
 ```
 
@@ -119,6 +130,8 @@ scripts/test_linux.sh            # todos os grupos
 scripts/test_linux.sh swap       # um grupo (basic speed states cheats local swap resume net bye reset saves)
 scripts/test_linux.sh "" --asan  # todos, com AddressSanitizer + UBSan
 ```
+Testar a lógica dos layouts de botões (precisa só do compilador Swift, `swiftc`): `scripts/test_layout_linux.sh`.
+
 O script baixa o mGBA na versão fixada em `scripts/mgba_version.sh`, compila o núcleo e a ponte e roda tudo com uma ROM sintética gerada na hora.
 Nenhuma ROM comercial é usada.
 

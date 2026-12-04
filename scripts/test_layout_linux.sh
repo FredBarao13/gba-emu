@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Testa no Linux a lógica dos botões na tela (App/Model/ControlsLayout.swift e LayoutRepository.swift).
+# Precisa do compilador Swift (swiftc). Use SWIFTC=/caminho/swiftc para indicar outro.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+SWIFTC="${SWIFTC:-swiftc}"
+OUT="$(mktemp -d)"
+trap 'rm -rf "$OUT"' EXIT
+"$SWIFTC" -O -o "$OUT/layout_tests" \
+  App/Model/ControlsLayout.swift App/Model/LayoutRepository.swift App/Model/QuickSlots.swift \
+  Tests/LayoutTests/KeyStub.swift Tests/LayoutTests/main.swift
+"$OUT/layout_tests"

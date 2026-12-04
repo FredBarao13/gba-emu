@@ -77,7 +77,7 @@ struct HomeView: View {
         }
         .sheet(isPresented: $showSettings) {
             NavigationStack {
-                SettingsView(settings: settings)
+                SettingsView(settings: settings, library: library)
                     .toolbar {
                         ToolbarItem(placement: .navigationBarTrailing) {
                             Button("OK") { showSettings = false }

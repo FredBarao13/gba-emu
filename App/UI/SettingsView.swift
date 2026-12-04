@@ -3,6 +3,7 @@ import SwiftUI
 /// App settings. Used from the game menu and from the home screen.
 struct SettingsView: View {
     @ObservedObject var settings: SettingsStore
+    let library: GameLibrary
 
     var body: some View {
         Form {
@@ -10,6 +11,8 @@ struct SettingsView: View {
             softResetSection
             screenSection
             orientationSection
+            layoutSection
+            quickSection
             behaviourSection
             Section {
                 Text("BIOS opcional: copie o arquivo gba_bios.bin para a pasta BIOS do app (app Arquivos > No meu iPhone > GBA Emu > BIOS). Sem ele, o emulador usa uma BIOS interna compatível.")
@@ -176,6 +179,51 @@ struct SettingsView: View {
     private var stretchLabel: String {
         let percent = Int((settings.landscapeStretch * 100).rounded())
         return percent == 0 ? "0% (proporção original)" : "\(percent)%"
+    }
+
+    // MARK: - On-screen buttons
+
+    private var layoutSection: some View {
+        Section {
+            NavigationLink {
+                LayoutsView(settings: settings, library: library)
+            } label: {
+                Label("Botões na tela", systemImage: "gamecontroller")
+            }
+        } footer: {
+            Text("Mova, redimensione, adicione e remova botões (avanço rápido, salvar e carregar rápido, soft reset, turbo...). Guarde layouts com nome e escolha qual cada jogo usa. Dentro do jogo, o atalho está em Menu > Editar botões na tela.")
+        }
+    }
+
+    // MARK: - Quick save / load
+
+    private var quickSection: some View {
+        Section {
+            Toggle("Salvar em slots rotativos", isOn: $settings.quickSaveRotating)
+            if settings.quickSaveRotating {
+                Stepper("Usar os slots 1 a \(settings.quickRotationSlots)", value: $settings.quickRotationSlots, in: 2...QuickSlots.slotCount)
+            } else {
+                Picker("Slot do salvar rápido", selection: $settings.quickSaveSlot) {
+                    ForEach(1...QuickSlots.slotCount, id: \.self) { slot in
+                        Text("Slot \(slot)").tag(slot)
+                    }
+                }
+            }
+            Toggle("Carregar o estado mais recente", isOn: $settings.quickLoadMostRecent)
+            if !settings.quickLoadMostRecent {
+                Picker("Slot do carregar rápido", selection: $settings.quickLoadSlot) {
+                    ForEach(1...QuickSlots.slotCount, id: \.self) { slot in
+                        Text("Slot \(slot)").tag(slot)
+                    }
+                }
+            }
+            Toggle("Perguntar antes de carregar", isOn: $settings.quickLoadConfirm)
+            Toggle("Perguntar antes do soft reset (botão)", isOn: $settings.softResetButtonConfirm)
+        } header: {
+            Text("Salvar e carregar rápido")
+        } footer: {
+            Text("Valem para os botões \"Salvar rápido\", \"Carregar rápido\" e \"Soft reset\", que você adiciona em Botões na tela. No modo rotativo, cada salvamento usa o primeiro slot vazio entre os primeiros slots e, quando todos estão usados, o mais antigo; os slots seguintes nunca são tocados. \"Mais recente\" olha todos os 10 slots. Estados salvos não funcionam durante o link.")
+        }
     }
 
     // MARK: - Behaviour

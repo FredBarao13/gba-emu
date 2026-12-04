@@ -7,24 +7,49 @@ struct EmulatorScreen: View {
     @ObservedObject var settings: SettingsStore
     let onExit: () -> Void
 
+    @ObservedObject private var layouts = LayoutStore.shared
     @Environment(\.scenePhase) private var scenePhase
     @State private var showMenu = false
 
     private let aspect = CGFloat(GBAEngine.width) / CGFloat(GBAEngine.height)
 
+    /// The button layout this game uses (its own, the default, or the original).
+    private var preset: LayoutPreset {
+        return layouts.active(forGame: session.primary.game.stem).preset
+    }
+
     var body: some View {
         GeometryReader { proxy in
             let landscape = proxy.size.width > proxy.size.height
+            let layout = preset
+            let shownItems = landscape ? layout.landscape : layout.portrait
+            // During the link with yourself the J1/J2 switch must be reachable: if the layout has
+            // no J1/J2 button of its own, the top bar (which has one) is shown.
+            let switchMissing = session.linkMode == .selfLink && !shownItems.contains(where: { $0.kind == .playerSwitch })
+            let barVisible = layout.topBarVisible(landscape: landscape) || switchMissing
             ZStack {
                 Color.black.ignoresSafeArea()
                 if landscape && settings.landscapeFullscreen {
-                    fullscreenLayout
+                    fullscreenLayout(width: proxy.size.width, items: layout.landscape, barVisible: barVisible)
                 } else if landscape {
-                    landscapeLayout
+                    landscapeLayout(width: proxy.size.width, items: layout.landscape, barVisible: barVisible)
                 } else {
-                    portraitLayout
+                    portraitLayout(items: layout.portrait, barVisible: barVisible)
+                }
+                if !barVisible {
+                    statusBadge
                 }
                 toastOverlay
+            }
+            .alert(confirmationTitle, isPresented: confirmationBinding) {
+                Button(confirmationButton, role: .destructive) {
+                    session.resolveConfirmation(accepted: true)
+                }
+                Button("Cancelar", role: .cancel) {
+                    session.resolveConfirmation(accepted: false)
+                }
+            } message: {
+                Text(confirmationMessage)
             }
         }
         .statusBarHidden(true)
@@ -72,41 +97,116 @@ struct EmulatorScreen: View {
         )
     }
 
+    // MARK: - Questions (quick load, soft reset button)
+
+    private var confirmationBinding: Binding<Bool> {
+        Binding(
+            get: { session.pendingConfirmation != nil },
+            set: { newValue in
+                // Tapping a button answers first; this only matters if the alert goes away
+                // some other way, and then it counts as "no".
+                if !newValue { session.resolveConfirmation(accepted: false) }
+            }
+        )
+    }
+
+    private var confirmationTitle: String {
+        switch session.pendingConfirmation {
+        case .quickLoad(let slot)?: return "Carregar o slot \(slot)?"
+        case .softReset?: return "Reiniciar o jogo?"
+        case nil: return ""
+        }
+    }
+
+    private var confirmationMessage: String {
+        switch session.pendingConfirmation {
+        case .quickLoad?:
+            return "O jogo volta ao momento salvo nesse slot. O que você fez desde então se perde (o save atual vai antes para um backup)."
+        case .softReset?:
+            return "É como apertar o botão de reset do console: o que foi salvo dentro do jogo é mantido, o que não foi salvo se perde."
+        case nil:
+            return ""
+        }
+    }
+
+    private var confirmationButton: String {
+        switch session.pendingConfirmation {
+        case .quickLoad?: return "Carregar"
+        case .softReset?: return "Soft reset"
+        case nil: return "OK"
+        }
+    }
+
+    /// What the buttons that do something once (Menu, quick save...) do.
+    private func perform(_ kind: ControlKind) {
+        switch kind {
+        case .menu:
+            session.setMenuOpen(true)
+            showMenu = true
+        case .quickSave:
+            session.quickSave()
+        case .quickLoad:
+            session.requestQuickLoad()
+        case .softReset:
+            session.requestSoftReset()
+        case .playerSwitch:
+            session.switchPlayer()
+        default:
+            break
+        }
+    }
+
+    private func controls(landscape: Bool, items: [ControlItem]) -> ControlsView {
+        return ControlsView(session: session, settings: settings, landscape: landscape, items: items,
+                            onAction: { kind in perform(kind) })
+    }
+
     // MARK: - Layouts
 
-    private var portraitLayout: some View {
+    private func portraitLayout(items: [ControlItem], barVisible: Bool) -> some View {
         VStack(spacing: 0) {
-            topBar
-                .padding(.horizontal, 12)
-                .frame(height: 46)
+            if barVisible {
+                topBar
+                    .padding(.horizontal, 12)
+                    .frame(height: 46)
+            }
             ScreenView(session: session, smooth: settings.smoothScreen)
                 .aspectRatio(aspect, contentMode: .fit)
                 .frame(maxWidth: .infinity)
-            ControlsView(session: session, settings: settings, landscape: false)
+            controls(landscape: false, items: items)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
-    private var landscapeLayout: some View {
+    /// Width of the Menu / fast-forward bar in landscape. The L and R buttons sit in the top
+    /// corners and reach at most about 20% of the width, so the bar stays inside the middle half
+    /// of the screen and can never cover them (bigger controls included).
+    private func landscapeBarWidth(_ screenWidth: CGFloat) -> CGFloat {
+        return max(220, min(430, screenWidth * 0.5))
+    }
+
+    private func landscapeLayout(width: CGFloat, items: [ControlItem], barVisible: Bool) -> some View {
         // Layer order matters: the controls cover the whole screen, so the top bar must sit
         // above them or its buttons (Menu, fast forward) would never receive a touch.
         ZStack(alignment: .top) {
             ScreenView(session: session, smooth: settings.smoothScreen)
                 .aspectRatio(aspect, contentMode: .fit)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.top, 38)
-            ControlsView(session: session, settings: settings, landscape: true)
+                .padding(.top, barVisible ? 38 : 0)
+            controls(landscape: true, items: items)
                 .ignoresSafeArea()
-            topBar
-                .frame(maxWidth: 430)
-                .frame(height: 38)
+            if barVisible {
+                topBar
+                    .frame(maxWidth: landscapeBarWidth(width))
+                    .frame(height: 38)
+            }
         }
     }
 
     /// Landscape with the picture as big as possible: it takes the whole height and the controls
     /// are drawn on top of it. The stretch setting (0...1) goes from the original 3:2 shape
     /// (0) to the full width of the screen (1).
-    private var fullscreenLayout: some View {
+    private func fullscreenLayout(width screenWidth: CGFloat, items: [ControlItem], barVisible: Bool) -> some View {
         ZStack(alignment: .top) {
             GeometryReader { proxy in
                 let fullWidth = proxy.size.width
@@ -123,11 +223,14 @@ struct EmulatorScreen: View {
             }
             .ignoresSafeArea()
             // Controls sit above the picture; the top bar above the controls (see landscapeLayout).
-            ControlsView(session: session, settings: settings, landscape: true)
+            controls(landscape: true, items: items)
                 .ignoresSafeArea()
-            topBar
-                .padding(.horizontal, 12)
-                .frame(height: 38)
+            if barVisible {
+                // Centered, not in the corners: the corners belong to the L and R buttons.
+                topBar
+                    .frame(maxWidth: landscapeBarWidth(screenWidth))
+                    .frame(height: 38)
+            }
         }
     }
 
@@ -182,6 +285,27 @@ struct EmulatorScreen: View {
             .background(Capsule().fill(Color.blue.opacity(0.55)))
             .foregroundColor(.white)
         }
+    }
+
+    // MARK: - Status without the top bar
+
+    /// With the top bar hidden, the pause / link state is still shown (text only, not tappable).
+    private var statusBadge: some View {
+        VStack {
+            Group {
+                if session.linkMode == .net {
+                    Label("Link", systemImage: "link")
+                        .foregroundColor(session.netStatus == .netConnected ? Color.green : Color.orange)
+                } else if session.isEffectivelyPaused {
+                    Label("Pausado", systemImage: "pause.fill")
+                        .foregroundColor(.yellow)
+                }
+            }
+            .font(.footnote.weight(.semibold))
+            .padding(.top, 6)
+            Spacer()
+        }
+        .allowsHitTesting(false)
     }
 
     // MARK: - Toast

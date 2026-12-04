@@ -100,6 +100,17 @@ final class SettingsStore: ObservableObject {
     /// 0 = original 3:2 proportion, 1 = stretched to the full width of the screen.
     @Published var landscapeStretch: Double { didSet { defaults.set(landscapeStretch, forKey: "landscapeStretch") } }
 
+    // Quick save / quick load (the on-screen buttons)
+    @Published var quickSaveRotating: Bool { didSet { defaults.set(quickSaveRotating, forKey: "quickSaveRotating") } }
+    @Published var quickSaveSlot: Int { didSet { defaults.set(quickSaveSlot, forKey: "quickSaveSlot") } }
+    /// Rotating quick save uses slots 1...quickRotationSlots.
+    @Published var quickRotationSlots: Int { didSet { defaults.set(quickRotationSlots, forKey: "quickRotationSlots") } }
+    @Published var quickLoadMostRecent: Bool { didSet { defaults.set(quickLoadMostRecent, forKey: "quickLoadMostRecent") } }
+    @Published var quickLoadSlot: Int { didSet { defaults.set(quickLoadSlot, forKey: "quickLoadSlot") } }
+    @Published var quickLoadConfirm: Bool { didSet { defaults.set(quickLoadConfirm, forKey: "quickLoadConfirm") } }
+    /// Ask before the on-screen Soft reset button restarts the game.
+    @Published var softResetButtonConfirm: Bool { didSet { defaults.set(softResetButtonConfirm, forKey: "softResetButtonConfirm") } }
+
     // Behaviour
     @Published var autoResume: Bool { didSet { defaults.set(autoResume, forKey: "autoResume") } }
     @Published var respectSilentSwitch: Bool { didSet { defaults.set(respectSilentSwitch, forKey: "respectSilentSwitch") } }
@@ -124,6 +135,13 @@ final class SettingsStore: ObservableObject {
             "orientationMode": OrientationMode.auto.rawValue,
             "landscapeFullscreen": false,
             "landscapeStretch": 0.0,
+            "quickSaveRotating": false,
+            "quickSaveSlot": 1,
+            "quickRotationSlots": 3,
+            "quickLoadMostRecent": false,
+            "quickLoadSlot": 1,
+            "quickLoadConfirm": true,
+            "softResetButtonConfirm": true,
             "autoResume": true,
             "respectSilentSwitch": false,
             "swapControllerAB": false,
@@ -142,6 +160,13 @@ final class SettingsStore: ObservableObject {
         orientationMode = OrientationMode(rawValue: d.string(forKey: "orientationMode") ?? "") ?? .auto
         landscapeFullscreen = d.bool(forKey: "landscapeFullscreen")
         landscapeStretch = min(1, max(0, d.double(forKey: "landscapeStretch")))
+        quickSaveRotating = d.bool(forKey: "quickSaveRotating")
+        quickSaveSlot = QuickSlots.clamp(d.integer(forKey: "quickSaveSlot"))
+        quickRotationSlots = min(QuickSlots.slotCount, max(2, d.integer(forKey: "quickRotationSlots")))
+        quickLoadMostRecent = d.bool(forKey: "quickLoadMostRecent")
+        quickLoadSlot = QuickSlots.clamp(d.integer(forKey: "quickLoadSlot"))
+        quickLoadConfirm = d.bool(forKey: "quickLoadConfirm")
+        softResetButtonConfirm = d.bool(forKey: "softResetButtonConfirm")
         autoResume = d.bool(forKey: "autoResume")
         respectSilentSwitch = d.bool(forKey: "respectSilentSwitch")
         swapControllerAB = d.bool(forKey: "swapControllerAB")

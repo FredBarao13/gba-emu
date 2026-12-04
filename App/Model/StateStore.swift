@@ -43,6 +43,18 @@ struct StateStore {
         return StateSlotInfo(slot: slot, exists: true, date: date, thumbnail: thumbnail)
     }
 
+    /// The slots in use and when each was written. Cheap: it does not load thumbnails.
+    func existingSlotDates() -> [Int: Date] {
+        var result: [Int: Date] = [:]
+        for slot in 1...StateStore.slotCount {
+            let url = stateURL(slot: slot)
+            guard fm.fileExists(atPath: url.path) else { continue }
+            let date = (try? fm.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+            result[slot] = date ?? Date.distantPast
+        }
+        return result
+    }
+
     func allInfo() -> [StateSlotInfo] {
         return (1...StateStore.slotCount).map { info(slot: $0) }
     }

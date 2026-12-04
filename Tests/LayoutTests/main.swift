@@ -1,0 +1,422 @@
+import Foundation
+
+// Tests of the button-layout logic (ControlsLayout.swift and LayoutRepository.swift).
+// Run with scripts/test_layout_linux.sh.
+
+var checks = 0
+var failures = 0
+
+func check(_ condition: @autoclosure () -> Bool, _ message: String, line: Int = #line) {
+    checks += 1
+    if !condition() {
+        failures += 1
+        print("FALHOU (linha \(line)): \(message)")
+    }
+}
+
+func env(_ w: CGFloat, _ h: CGFloat, landscape: Bool, left: CGFloat = 0, right: CGFloat = 0, scale: CGFloat = 1) -> ControlsEnvironment {
+    return ControlsEnvironment(size: CGSize(width: w, height: h),
+                               insets: ControlsInsets(top: 0, left: left, bottom: 0, right: right),
+                               landscape: landscape, globalScale: scale)
+}
+
+// Typical control areas: (name, environment)
+let portraitAreas: [(String, ControlsEnvironment)] = [
+    ("iPhone 14 retrato", env(390, 457, landscape: false)),
+    ("iPhone Pro Max retrato", env(430, 560, landscape: false)),
+    ("iPhone SE retrato", env(375, 351, landscape: false)),
+]
+let landscapeAreas: [(String, ControlsEnvironment)] = [
+    ("iPhone 14 paisagem", env(844, 390, landscape: true, left: 47, right: 47)),
+    ("iPhone SE paisagem", env(667, 375, landscape: true)),
+    ("iPhone Pro Max paisagem", env(932, 430, landscape: true, left: 59, right: 59)),
+]
+
+func anyOverlap(_ items: [ControlItem], _ e: ControlsEnvironment, gap: CGFloat) -> String? {
+    let shapes = ControlsGeometry.shapes(of: items, env: e)
+    for i in 0..<shapes.count {
+        for j in (i + 1)..<shapes.count where ControlsGeometry.overlaps(shapes[i].shape, shapes[j].shape, gap: gap) {
+            return "\(shapes[i].kind.rawValue) x \(shapes[j].kind.rawValue)"
+        }
+    }
+    return nil
+}
+
+func allInside(_ items: [ControlItem], _ e: ControlsEnvironment) -> Bool {
+    let visible = ControlsGeometry.visibleRect(e).insetBy(dx: -0.5, dy: -0.5)
+    return ControlsGeometry.shapes(of: items, env: e).allSatisfy { visible.contains($0.shape.bounds) }
+}
+
+// MARK: - The original layout
+
+for (name, e) in portraitAreas {
+    for scale in [CGFloat(0.7), 0.85, 1.0] {
+        var e2 = e; e2.globalScale = scale
+        let o = anyOverlap(ControlsDefaults.portrait, e2, gap: ControlsGeometry.editorGap)
+        check(o == nil, "padrão (\(name), tamanho \(scale)) tem botões se tocando: \(o ?? "")")
+        check(allInside(ControlsDefaults.portrait, e2), "padrão (\(name), tamanho \(scale)) sai da área visível")
+    }
+}
+for (name, e) in landscapeAreas {
+    for scale in [CGFloat(0.7), 0.85, 1.0] {
+        var e2 = e; e2.globalScale = scale
+        let o = anyOverlap(ControlsDefaults.landscape, e2, gap: ControlsGeometry.editorGap)
+        check(o == nil, "padrão (\(name), tamanho \(scale)) tem botões se tocando: \(o ?? "")")
+        check(allInside(ControlsDefaults.landscape, e2), "padrão (\(name), tamanho \(scale)) sai da área visível")
+    }
+}
+
+// The default sizes are the ones the app always used.
+do {
+    let e = env(390, 457, landscape: false)
+    let dpad = ControlsGeometry.shape(of: ControlsDefaults.portrait[0], env: e)
+    if case .circle(_, let r) = dpad { check(abs(r - 390 * 0.185) < 0.01, "raio do direcional em retrato: \(r)") } else { check(false, "direcional deve ser círculo") }
+    let l = ControlsGeometry.shape(of: ControlsDefaults.portrait[3], env: e)
+    if case .rect(let rect, _) = l {
+        check(abs(rect.width - 117) < 0.01, "largura do L em retrato: \(rect.width)")
+        check(abs(rect.minX - 390 * 0.04) < 0.01, "L começa a 4% da largura: \(rect.minX)")
+    } else { check(false, "L deve ser retângulo") }
+    let le = env(844, 390, landscape: true, left: 47, right: 47)
+    let a = ControlsGeometry.shape(of: ControlsDefaults.landscape[1], env: le)
+    if case .circle(_, let r) = a { check(abs(r - 39) < 0.01, "raio do A em paisagem: \(r)") } else { check(false, "A deve ser círculo") }
+}
+
+// MARK: - Clamping
+
+do {
+    let e = env(390, 457, landscape: false)
+    let far = ControlsGeometry.clampCenter(.dpad, center: CGPoint(x: -500, y: 9999), scale: 1, env: e)
+    let shape = ControlsGeometry.makeShape(.dpad, center: far, scale: 1, env: e)
+    let visible = ControlsGeometry.visibleRect(e).insetBy(dx: -0.01, dy: -0.01)
+    check(visible.contains(shape.bounds), "clamp deixa o direcional dentro da área")
+
+    // A button bigger than the area ends centered, never at an absurd place.
+    var big = e; big.globalScale = 2
+    let c = ControlsGeometry.clampCenter(.dpad, center: CGPoint(x: 0, y: 0), scale: 2, env: big)
+    check(c.x.isFinite && c.y.isFinite, "clamp com botão enorme dá número válido")
+
+    // Notch: in landscape the left inset is respected.
+    let le = env(844, 390, landscape: true, left: 47, right: 47)
+    let v = ControlsGeometry.visibleRect(le)
+    check(v.minX == 47 && v.maxX == 844 - 47, "área visível respeita o notch: \(v)")
+    let le2 = env(667, 375, landscape: true)
+    check(ControlsGeometry.visibleRect(le2).minX == 12, "sem notch, margem mínima de 12")
+}
+
+// MARK: - Moving
+
+for (name, e) in portraitAreas + landscapeAreas {
+    let items = e.landscape ? ControlsDefaults.landscape : ControlsDefaults.portrait
+
+    // Drag A onto B: blocked, nothing changes.
+    let bCenter = ControlsGeometry.shape(of: items.first { $0.kind == .b }!, env: e).center
+    let moved = ControlsEditing.moved(.a, to: bCenter, in: items, env: e)
+    check(moved == items, "arrastar A para cima do B deve ser bloqueado (\(name))")
+
+    // Drag the D-pad far away: it stays inside the area and does not touch the others.
+    let away = ControlsEditing.moved(.dpad, to: CGPoint(x: -100, y: e.size.height + 100), in: items, env: e)
+    check(allInside(away, e), "direcional arrastado para fora continua dentro (\(name))")
+    check(anyOverlap(away, e, gap: ControlsGeometry.editorGap) == nil, "direcional arrastado não encosta em outro (\(name))")
+
+    // Drag to a free place: it follows the finger.
+    let free = CGPoint(x: e.size.width * 0.5, y: e.size.height * 0.3)
+    let toFree = ControlsEditing.moved(.select, to: free, in: items, env: e)
+    let landed = ControlsGeometry.shape(of: toFree.first { $0.kind == .select }!, env: e).center
+    let tolerance: CGFloat = 1.0
+    if ControlsEditing.canPlace(.select, center: free, scale: 1, among: items, env: e) {
+        check(abs(landed.x - free.x) < tolerance && abs(landed.y - free.y) < tolerance, "Select segue o dedo até um lugar livre (\(name))")
+    }
+
+    // A long random drag never breaks the layout.
+    var current = items
+    var seed: UInt64 = 12345
+    func next() -> CGFloat {
+        seed = seed &* 6364136223846793005 &+ 1442695040888963407
+        return CGFloat((seed >> 33) % 1000) / 1000
+    }
+    let kinds = items.map { $0.kind }
+    for _ in 0..<400 {
+        let kind = kinds[Int(next() * CGFloat(kinds.count)) % kinds.count]
+        let target = CGPoint(x: (next() * 1.4 - 0.2) * e.size.width, y: (next() * 1.4 - 0.2) * e.size.height)
+        current = ControlsEditing.moved(kind, to: target, in: current, env: e)
+    }
+    check(allInside(current, e), "400 arrastes aleatórios mantêm tudo dentro (\(name))")
+    check(anyOverlap(current, e, gap: ControlsGeometry.editorGap) == nil, "400 arrastes aleatórios não criam sobreposição (\(name)): \(anyOverlap(current, e, gap: ControlsGeometry.editorGap) ?? "")")
+    check(current.count == items.count, "arrastar não perde botões (\(name))")
+}
+
+// A layout that starts with two touching buttons (global size raised): they can be dragged apart,
+// never closer.
+do {
+    let e = env(844, 390, landscape: true, left: 47, right: 47, scale: 1.4)
+    let items = ControlsDefaults.landscape
+    check(anyOverlap(items, e, gap: ControlsGeometry.editorGap) != nil, "(preparo) com tamanho 1,4 o padrão em paisagem se toca")
+    let aBefore = ControlsGeometry.shape(of: items.first { $0.kind == .a }!, env: e).center
+    let bCenter = ControlsGeometry.shape(of: items.first { $0.kind == .b }!, env: e).center
+    // Dragging A toward B is refused...
+    let closer = ControlsEditing.moved(.a, to: CGPoint(x: (aBefore.x + bCenter.x) / 2, y: (aBefore.y + bCenter.y) / 2), in: items, env: e)
+    check(closer == items, "arrastar um botão que já encosta para mais perto do vizinho é bloqueado")
+    // ...dragging it away works.
+    let away = ControlsEditing.moved(.a, to: CGPoint(x: aBefore.x + 30, y: aBefore.y - 30), in: items, env: e)
+    check(away != items, "dá para arrastar para longe de um vizinho que já encostava")
+}
+
+// MARK: - Resizing
+
+for (name, e) in portraitAreas + landscapeAreas {
+    let items = e.landscape ? ControlsDefaults.landscape : ControlsDefaults.portrait
+    let smaller = ControlsEditing.rescaled(.a, to: 0.5, in: items, env: e)
+    check(smaller.first { $0.kind == .a }!.scale == 0.5, "diminuir o A até 0,5 (\(name))")
+    check(anyOverlap(smaller, e, gap: ControlsGeometry.editorGap) == nil, "diminuir não cria sobreposição (\(name))")
+
+    let bigger = ControlsEditing.rescaled(.a, to: 2.0, in: items, env: e)
+    let s = bigger.first { $0.kind == .a }!.scale
+    check(s >= 1.0 && s <= 2.0, "aumentar o A fica entre 1 e 2 (\(name)): \(s)")
+    check(anyOverlap(bigger, e, gap: ControlsGeometry.editorGap) == nil, "aumentar o A para no limite (\(name)): \(anyOverlap(bigger, e, gap: ControlsGeometry.editorGap) ?? "")")
+    check(allInside(bigger, e), "A aumentado continua dentro (\(name))")
+
+    let clamped = ControlsEditing.rescaled(.dpad, to: 99, in: items, env: e)
+    check(clamped.first { $0.kind == .dpad }!.scale <= 2.0, "tamanho máximo é 2 (\(name))")
+    let tiny = ControlsEditing.rescaled(.dpad, to: -3, in: items, env: e)
+    check(tiny.first { $0.kind == .dpad }!.scale >= 0.5, "tamanho mínimo é 0,5 (\(name))")
+    let nan = ControlsEditing.rescaled(.dpad, to: Double.nan, in: items, env: e)
+    check(nan.first { $0.kind == .dpad }!.scale.isFinite, "tamanho NaN não passa (\(name))")
+}
+
+// MARK: - Adding and removing
+
+for (name, e) in portraitAreas + landscapeAreas {
+    var items = e.landscape ? ControlsDefaults.landscape : ControlsDefaults.portrait
+    var added: [String] = []
+    var missed: [String] = []
+    for kind in ControlsEditing.missingKinds(in: items) {
+        if let next = ControlsEditing.adding(kind, to: items, env: e) {
+            items = next
+            added.append(kind.rawValue)
+        } else {
+            missed.append(kind.rawValue)
+        }
+    }
+    check(anyOverlap(items, e, gap: ControlsGeometry.editorGap) == nil, "adicionar tudo não cria sobreposição (\(name)): \(anyOverlap(items, e, gap: ControlsGeometry.editorGap) ?? "")")
+    check(allInside(items, e), "adicionar tudo mantém dentro da área (\(name))")
+    check(Set(items.map { $0.kind }).count == items.count, "sem botões repetidos (\(name))")
+    // The common extras must fit on every screen.
+    for must in [ControlKind.menu, .fastForward, .quickSave, .quickLoad] {
+        check(items.contains { $0.kind == must }, "\(must.rawValue) cabe no layout original (\(name)); não coube: \(missed)")
+    }
+    print("  \(name): couberam \(added.count) extras; sem espaço: \(missed.isEmpty ? "nenhum" : missed.joined(separator: ", "))")
+
+    // Adding something that is already there does nothing.
+    check(ControlsEditing.adding(.dpad, to: items, env: e) == nil, "não adiciona duas vezes (\(name))")
+    // Removing and adding again works.
+    let removed = ControlsEditing.removing(.menu, from: items)
+    check(!removed.contains { $0.kind == .menu }, "remover tira o botão (\(name))")
+    check(ControlsEditing.adding(.menu, to: removed, env: e) != nil, "dá para adicionar de novo depois de remover (\(name))")
+}
+
+// A full area has no room: adding says so instead of overlapping.
+do {
+    let e = env(390, 457, landscape: false)
+    var crowded = ControlsDefaults.portrait
+    crowded = ControlsEditing.rescaled(.dpad, to: 2, in: crowded, env: e)
+    var results = 0
+    for kind in ControlsEditing.missingKinds(in: crowded) {
+        if let next = ControlsEditing.adding(kind, to: crowded, env: e) {
+            crowded = next
+            results += 1
+        }
+    }
+    check(anyOverlap(crowded, e, gap: ControlsGeometry.editorGap) == nil, "área apertada não gera sobreposição: \(anyOverlap(crowded, e, gap: ControlsGeometry.editorGap) ?? "")")
+}
+
+// MARK: - Sanitizing and files
+
+do {
+    let messy = [
+        ControlItem(.a, x: -3, y: 9, scale: 99),
+        ControlItem(.a, x: 0.5, y: 0.5),                 // repeated
+        ControlItem(.b, x: Double.nan, y: 0.5),          // not a number
+        ControlItem(.l, x: 0.2, y: 0.2, scale: Double.infinity),
+    ]
+    let clean = ControlItem.sanitize(messy)
+    check(clean.count == 2, "sanitize deixa 2 botões: \(clean.count)")
+    check(clean[0].x == 0 && clean[0].y == 1 && clean[0].scale == 2, "sanitize puxa para a faixa válida")
+    check(clean[1].kind == .l && clean[1].scale == 1, "sanitize troca escala inválida por 1")
+}
+
+do {
+    // A file with a button this version does not know, a missing scale and no name.
+    let json = """
+    {"id":"11111111-2222-3333-4444-555555555555","portrait":[{"kind":"dpad","x":0.3,"y":0.5},{"kind":"hologram","x":0.5,"y":0.5,"scale":1},{"kind":"a","x":0.8,"y":0.4,"scale":1.5}],"landscape":[]}
+    """
+    let decoded = try? JSONDecoder().decode(LayoutPreset.self, from: Data(json.utf8))
+    check(decoded != nil, "arquivo com botão desconhecido ainda abre")
+    if let p = decoded {
+        check(p.portrait.count == 2, "botão desconhecido é ignorado: \(p.portrait.count)")
+        check(p.portrait[0].scale == 1, "escala ausente vira 1")
+        check(p.showTopBar, "showTopBar ausente vira verdadeiro")
+        check(p.sanitized().name == "Layout", "nome ausente vira 'Layout'")
+    }
+    let notJSON = try? JSONDecoder().decode(LayoutPreset.self, from: Data("lixo".utf8))
+    check(notJSON == nil, "texto qualquer não vira layout")
+}
+
+do {
+    var hidden = LayoutPreset(name: "Sem barra", showTopBar: false,
+                              portrait: [ControlItem(.dpad, x: 0.3, y: 0.5)], landscape: [])
+    check(hidden.topBarVisible(landscape: false), "sem botão Menu, a barra do topo aparece mesmo desligada")
+    let fixed = hidden.sanitized()
+    check(fixed.portrait.contains { $0.kind == .menu } && fixed.landscape.contains { $0.kind == .menu }, "sanitized garante o botão Menu quando a barra está desligada")
+    check(!fixed.topBarVisible(landscape: true), "com Menu próprio, a barra pode ficar escondida")
+    hidden.showTopBar = true
+    check(hidden.topBarVisible(landscape: true), "barra ligada sempre aparece")
+
+    let data = try! JSONEncoder().encode(LayoutPreset.builtIn)
+    let back = try! JSONDecoder().decode(LayoutPreset.self, from: data)
+    check(back == LayoutPreset.builtIn, "ida e volta em JSON do layout original")
+}
+
+// MARK: - The repository (files)
+
+func tempDirectory() -> URL {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("layout-test-\(UUID().uuidString)")
+    try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    return url
+}
+
+do {
+    let dir = tempDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let repo = LayoutRepository(directory: dir)
+    check(repo.presets.isEmpty, "repositório novo está vazio")
+    check(repo.active(forGame: "FireRed").scope == .original, "sem escolhas, usa o original")
+
+    var mine = LayoutPreset.builtIn
+    mine.portrait = ControlsEditing.adding(.quickSave, to: mine.portrait, env: env(390, 457, landscape: false)) ?? mine.portrait
+    guard let created = repo.create(name: "Meu layout", from: mine) else { fatalError("não criou") }
+    check(created.id != LayoutPreset.builtInID, "layout novo tem id próprio")
+    check(created.name == "Meu layout", "nome mantido")
+    check(created.portrait.contains { $0.kind == .quickSave }, "layout criado guarda os botões")
+    check(FileManager.default.fileExists(atPath: dir.appendingPathComponent("\(created.id.uuidString).json").path), "layout é um arquivo JSON")
+
+    // Names are unique, also against the original.
+    let second = repo.create(name: "Meu layout", from: mine)!
+    check(second.name == "Meu layout 2", "nome repetido recebe número: \(second.name)")
+    check(repo.create(name: "Original", from: mine)!.name == "Original 2", "não repete o nome do original")
+    check(repo.create(name: "   ", from: mine)!.name == "Layout", "nome vazio vira 'Layout'")
+
+    // Choices
+    repo.setDefault(created.id)
+    check(repo.active(forGame: "FireRed").preset.id == created.id && repo.active(forGame: "FireRed").scope == .everyGame, "padrão vale para todos os jogos")
+    repo.setLayout(second.id, forGame: "FireRed")
+    check(repo.active(forGame: "FireRed").preset.id == second.id && repo.active(forGame: "FireRed").scope == .game, "jogo com layout próprio")
+    check(repo.active(forGame: "Emerald").preset.id == created.id, "outro jogo continua no padrão")
+    repo.setLayout(LayoutPreset.builtInID, forGame: "Emerald")
+    check(repo.active(forGame: "Emerald").preset.isBuiltIn && repo.active(forGame: "Emerald").scope == .game, "um jogo pode usar o original mesmo com padrão personalizado")
+
+    // Everything survives a restart.
+    let again = LayoutRepository(directory: dir)
+    check(again.presets.count == repo.presets.count, "layouts voltam depois de reabrir")
+    check(again.choices == repo.choices, "escolhas voltam depois de reabrir")
+    check(again.active(forGame: "FireRed").preset.id == second.id, "escolha por jogo volta")
+
+    // Saving changes; the original cannot be changed.
+    var edited = again.preset(withID: created.id)!
+    edited.landscape = []
+    check(again.save(edited), "salvar layout existente")
+    check(LayoutRepository(directory: dir).preset(withID: created.id)!.landscape.isEmpty, "alteração gravada em arquivo")
+    check(!again.save(LayoutPreset.builtIn), "o original não pode ser gravado")
+    var ghost = edited; ghost.id = UUID()
+    check(!again.save(ghost), "salvar layout que não existe não cria nada")
+
+    // Rename / duplicate
+    check(again.rename(created.id, to: "Renomeado"), "renomear")
+    check(again.preset(withID: created.id)!.name == "Renomeado", "nome novo")
+    let copy = again.duplicate(created.id)!
+    check(copy.name == "Renomeado (cópia)" && copy.id != created.id, "duplicar: \(copy.name)")
+
+    // Deleting a layout sends the games that used it back.
+    again.delete(second.id)
+    check(again.preset(withID: second.id) == nil, "layout apagado some")
+    check(!FileManager.default.fileExists(atPath: dir.appendingPathComponent("\(second.id.uuidString).json").path), "arquivo do layout apagado some")
+    check(again.active(forGame: "FireRed").preset.id == created.id, "jogo volta ao padrão quando o layout dele é apagado")
+    again.delete(LayoutPreset.builtInID)
+    check(again.allPresets.first!.isBuiltIn, "o original não pode ser apagado")
+    again.delete(created.id)
+    check(again.choices.defaultID == nil, "padrão apagado volta para o original")
+    check(again.active(forGame: "FireRed").scope == .original, "sem padrão, volta para o original")
+
+    again.setDefault(copy.id)
+    again.useOriginalEverywhere()
+    check(again.choices == LayoutRepository.Choices(), "voltar ao original em todo lugar limpa as escolhas")
+    check(again.presets.contains { $0.id == copy.id }, "voltar ao original não apaga os layouts")
+}
+
+// A damaged file never takes the others down and is never deleted.
+do {
+    let dir = tempDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let repo = LayoutRepository(directory: dir)
+    let good = repo.create(name: "Bom", from: LayoutPreset.builtIn)!
+    let badURL = dir.appendingPathComponent("quebrado.json")
+    try? "isto não é json".write(to: badURL, atomically: true, encoding: .utf8)
+    try? Data("{\"defaultID\": \"nao-e-uuid\"}".utf8).write(to: dir.appendingPathComponent("choices.json"))
+    let reopened = LayoutRepository(directory: dir)
+    check(reopened.presets.map { $0.id } == [good.id], "arquivo quebrado é ignorado")
+    check(FileManager.default.fileExists(atPath: badURL.path), "arquivo quebrado não é apagado")
+    check(reopened.choices == LayoutRepository.Choices(), "choices.json quebrado vira escolhas vazias")
+
+    // A copy of the original on disk is ignored.
+    var fake = LayoutPreset.builtIn
+    fake.name = "Falso"
+    fake.portrait = []
+    try? JSONEncoder().encode(fake).write(to: dir.appendingPathComponent("\(LayoutPreset.builtInID.uuidString).json"))
+    check(LayoutRepository(directory: dir).presets.count == 1, "cópia do original no disco é ignorada")
+
+    // A choice that points to a missing layout is cleaned.
+    let ghostID = UUID()
+    let bad = LayoutRepository.Choices(defaultID: ghostID, perGame: ["Jogo": ghostID])
+    try? JSONEncoder().encode(bad).write(to: dir.appendingPathComponent("choices.json"))
+    let cleaned = LayoutRepository(directory: dir)
+    check(cleaned.choices.defaultID == nil && cleaned.choices.perGame.isEmpty, "escolhas órfãs são limpas")
+}
+
+// MARK: - Quick save / load slots
+
+do {
+    let t0 = Date(timeIntervalSince1970: 1_000)
+    func at(_ n: Double) -> Date { return t0.addingTimeInterval(n) }
+
+    // Fixed
+    check(QuickSlots.saveSlot(rotating: false, fixedSlot: 4, poolSize: 3, existing: [:]) == 4, "slot fixo")
+    check(QuickSlots.saveSlot(rotating: false, fixedSlot: 99, poolSize: 3, existing: [:]) == 10, "slot fixo acima de 10 vira 10")
+    check(QuickSlots.saveSlot(rotating: false, fixedSlot: -5, poolSize: 3, existing: [:]) == 1, "slot fixo abaixo de 1 vira 1")
+
+    // Rotating
+    check(QuickSlots.saveSlot(rotating: true, fixedSlot: 9, poolSize: 3, existing: [:]) == 1, "rotativo começa no slot 1")
+    check(QuickSlots.saveSlot(rotating: true, fixedSlot: 9, poolSize: 3, existing: [1: at(1)]) == 2, "rotativo usa o próximo vazio")
+    check(QuickSlots.saveSlot(rotating: true, fixedSlot: 9, poolSize: 3, existing: [1: at(1), 3: at(3)]) == 2, "rotativo preenche buraco")
+    check(QuickSlots.saveSlot(rotating: true, fixedSlot: 9, poolSize: 3, existing: [1: at(5), 2: at(2), 3: at(9)]) == 2, "tudo cheio: sobrescreve o mais antigo")
+    check(QuickSlots.saveSlot(rotating: true, fixedSlot: 9, poolSize: 3, existing: [1: at(5), 2: at(6), 3: at(7), 4: at(0)]) == 1, "slots fora do grupo nunca são tocados")
+    check(QuickSlots.saveSlot(rotating: true, fixedSlot: 9, poolSize: 1, existing: [1: at(1)]) == 2, "grupo mínimo é 2 slots")
+    check(QuickSlots.saveSlot(rotating: true, fixedSlot: 9, poolSize: 50, existing: Dictionary(uniqueKeysWithValues: (1...10).map { ($0, at(Double($0))) })) == 1, "grupo máximo é 10 slots")
+    // Round robin over a few saves
+    var used: [Int: Date] = [:]
+    var order: [Int] = []
+    for n in 0..<7 {
+        let slot = QuickSlots.saveSlot(rotating: true, fixedSlot: 1, poolSize: 3, existing: used)
+        order.append(slot)
+        used[slot] = at(Double(n + 10))
+    }
+    check(order == [1, 2, 3, 1, 2, 3, 1], "rodízio 1,2,3,1,2,3,1: \(order)")
+
+    // Load
+    check(QuickSlots.loadSlot(mostRecent: false, fixedSlot: 2, existing: [2: at(1)]) == 2, "carrega o slot fixo")
+    check(QuickSlots.loadSlot(mostRecent: false, fixedSlot: 2, existing: [1: at(1)]) == nil, "slot fixo vazio: nada para carregar")
+    check(QuickSlots.loadSlot(mostRecent: true, fixedSlot: 2, existing: [1: at(1), 7: at(50), 3: at(20)]) == 7, "carrega o mais recente")
+    check(QuickSlots.loadSlot(mostRecent: true, fixedSlot: 2, existing: [:]) == nil, "sem estados: nada para carregar")
+    check(QuickSlots.loadSlot(mostRecent: true, fixedSlot: 2, existing: [4: at(5), 6: at(5)]) == 4, "empate: o menor slot")
+}
+
+print("\(checks) verificações, \(failures) falhas")
+exit(failures == 0 ? 0 : 1)

@@ -9,6 +9,7 @@ import Foundation
 ///   Documents/States/<name>/slotN.ss     save states (N = 1...10), auto.ss = resume point
 ///   Documents/Backups/<name>/*.sav       automatic copies of the saves
 ///   Documents/Cheats/<game>.json         cheat lists
+///   Documents/Layouts/<id>.json          on-screen button layouts (+ choices.json)
 ///   Documents/BIOS/gba_bios.bin          optional real BIOS
 ///   Application Support/GBAEmu/          library index
 enum AppPaths {
@@ -28,12 +29,13 @@ enum AppPaths {
     static var states: URL { return documents.appendingPathComponent("States", isDirectory: true) }
     static var backups: URL { return documents.appendingPathComponent("Backups", isDirectory: true) }
     static var cheats: URL { return documents.appendingPathComponent("Cheats", isDirectory: true) }
+    static var layouts: URL { return documents.appendingPathComponent("Layouts", isDirectory: true) }
     static var covers: URL { return appSupport.appendingPathComponent("Covers", isDirectory: true) }
     static var bios: URL { return documents.appendingPathComponent("BIOS", isDirectory: true) }
     static var libraryFile: URL { return appSupport.appendingPathComponent("library.json") }
 
     static func ensureDirectories() {
-        for dir in [roms, saves, states, backups, cheats, covers, bios, appSupport] {
+        for dir in [roms, saves, states, backups, cheats, layouts, covers, bios, appSupport] {
             try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         }
     }

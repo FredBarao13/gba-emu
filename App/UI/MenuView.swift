@@ -6,8 +6,10 @@ struct MenuView: View {
     @ObservedObject var settings: SettingsStore
     let onExit: () -> Void
 
+    @ObservedObject private var layouts = LayoutStore.shared
     @Environment(\.dismiss) private var dismiss
     @State private var confirmReset = false
+    @State private var layoutEditor: EditorRequest?
 
     var body: some View {
         NavigationStack {
@@ -59,11 +61,21 @@ struct MenuView: View {
                 }
 
                 Section {
+                    Button {
+                        let stem = session.primary.game.stem
+                        let active = layouts.active(forGame: stem)
+                        layoutEditor = EditorRequest(preset: active.preset,
+                                                     target: EditorTarget(game: stem, scope: active.scope))
+                    } label: {
+                        Label("Editar botões na tela", systemImage: "square.grid.2x2")
+                    }
                     NavigationLink {
-                        SettingsView(settings: settings)
+                        SettingsView(settings: settings, library: session.library)
                     } label: {
                         Label("Ajustes", systemImage: "gearshape")
                     }
+                } footer: {
+                    Text("Layout em uso neste jogo: \(layouts.active(forGame: session.primary.game.stem).preset.name).")
                 }
 
                 Section {
@@ -83,6 +95,11 @@ struct MenuView: View {
                     Button("OK") { dismiss() }
                 }
             }
+        }
+        .fullScreenCover(item: $layoutEditor) { request in
+            LayoutEditorView(settings: settings, original: request.preset, target: request.target, onClose: {
+                layoutEditor = nil
+            })
         }
         .confirmationDialog("Reiniciar o jogo?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Soft reset", role: .destructive) {
