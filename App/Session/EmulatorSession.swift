@@ -1,7 +1,6 @@
 import Foundation
 import UIKit
 import Combine
-import GameController
 
 /// How the running game is connected to another one.
 enum SessionLink: Equatable {
@@ -74,7 +73,8 @@ final class EmulatorSession: ObservableObject, Identifiable {
     @Published private(set) var cheatErrors: [UUID: String] = [:]
     @Published private(set) var toast: String?
     @Published private(set) var resumedAutomatically = false
-    @Published private(set) var controllerConnected = false
+    /// Set when a controller button asked for the game menu; the screen opens it and clears this.
+    @Published var menuRequested = false
     /// A question waiting for the player's answer (shown as an alert over the game).
     @Published private(set) var pendingConfirmation: PendingConfirmation?
 
@@ -91,8 +91,10 @@ final class EmulatorSession: ObservableObject, Identifiable {
 
     private var touchKeys: UInt32 = 0
     private var controllerKeys: UInt32 = 0
-    private var controllerStates: [ObjectIdentifier: UInt32] = [:]
-    private var controllerFastForward: [ObjectIdentifier: Bool] = [:]
+    private var controllerTurbo: UInt32 = 0
+    private var turboPhase = false
+    private var turboTimer: Timer?
+    private var controllerActions: Set<ControllerAction> = []
 
     private var cheatIDs: [UUID: Int32] = [:]
     private var netRole: LinkTransport.Role = .host
@@ -342,6 +344,9 @@ final class EmulatorSession: ObservableObject, Identifiable {
 
     private func applyKeys() {
         var keys = touchKeys | controllerKeys
+        if controllerTurbo != 0 && turboPhase {
+            keys |= controllerTurbo
+        }
         // A real D-pad cannot press opposite directions at once.
         if keys & (Key.left | Key.right) == (Key.left | Key.right) {
             keys &= ~(Key.left | Key.right)
@@ -879,73 +884,64 @@ final class EmulatorSession: ObservableObject, Identifiable {
     // MARK: - Game controllers
 
     private func setupControllers() {
-        let center = NotificationCenter.default
-        observers.append(center.addObserver(forName: .GCControllerDidConnect, object: nil, queue: .main) { [weak self] note in
-            if let controller = note.object as? GCController {
-                self?.attachController(controller)
-            }
-        })
-        observers.append(center.addObserver(forName: .GCControllerDidDisconnect, object: nil, queue: .main) { [weak self] note in
-            if let controller = note.object as? GCController {
-                self?.detachController(controller)
-            }
-        })
-        for controller in GCController.controllers() {
-            attachController(controller)
+        let hub = ControllerHub.shared
+        hub.start()
+        hub.onHeldChanged = { [weak self] held in
+            self?.controllerHeldChanged(held)
         }
+        // A controller that was already holding buttons when the game opened.
+        controllerHeldChanged(hub.held)
     }
 
-    private func attachController(_ controller: GCController) {
-        guard let pad = controller.extendedGamepad else { return }
-        let key = ObjectIdentifier(controller)
-        pad.valueChangedHandler = { [weak self] gamepad, _ in
-            self?.controllerChanged(key, gamepad)
-        }
-        controllerConnected = true
-    }
-
-    private func detachController(_ controller: GCController) {
-        let key = ObjectIdentifier(controller)
-        controller.extendedGamepad?.valueChangedHandler = nil
-        controllerStates[key] = nil
-        controllerFastForward[key] = nil
-        controllerKeys = controllerStates.values.reduce(0, |)
-        controllerConnected = GCController.controllers().contains { $0 !== controller && $0.extendedGamepad != nil }
-        applyKeys()
-    }
-
-    private func controllerChanged(_ key: ObjectIdentifier, _ pad: GCExtendedGamepad) {
+    private func controllerHeldChanged(_ held: Set<PhysicalButton>) {
         guard !closed else { return }
-        controllerStates[key] = keys(from: pad)
-        controllerKeys = controllerStates.values.reduce(0, |)
+        let result = ControllerHub.shared.mapping.resolve(held)
+        controllerKeys = result.keys
+        controllerTurbo = result.turbo
+        updateTurboTimer()
         applyKeys()
-        let wantsFastForward = pad.buttonY.isPressed || pad.rightTrigger.isPressed
-        if controllerFastForward[key] != wantsFastForward {
-            controllerFastForward[key] = wantsFastForward
-            fastForwardPress(wantsFastForward)
+
+        let newlyPressed = result.actions.subtracting(controllerActions)
+        let released = controllerActions.subtracting(result.actions)
+        controllerActions = result.actions
+
+        if newlyPressed.contains(.fastForward) {
+            fastForwardPress(true)
+        }
+        if released.contains(.fastForward) {
+            fastForwardPress(false)
+        }
+        // The menu is a one-shot action; while it is open the game is paused and the sheet is
+        // in front, so presses meant for the game do nothing.
+        guard !menuOpen else { return }
+        for action in newlyPressed where action.isOneShot {
+            switch action {
+            case .menu: menuRequested = true
+            case .quickSave: quickSave()
+            case .quickLoad: requestQuickLoad()
+            case .softReset: requestSoftReset()
+            default: break
+            }
         }
     }
 
-    /// Positional mapping: the button on the right is the GBA's A, the one below is B.
-    private func keys(from pad: GCExtendedGamepad) -> UInt32 {
-        var keys: UInt32 = 0
-        let swapped = settings.swapControllerAB
-        if pad.buttonB.isPressed { keys |= swapped ? Key.b : Key.a }
-        if pad.buttonA.isPressed { keys |= swapped ? Key.a : Key.b }
-        if pad.leftShoulder.isPressed { keys |= Key.l }
-        if pad.rightShoulder.isPressed { keys |= Key.r }
-        if pad.buttonMenu.isPressed { keys |= Key.start }
-        if let options = pad.buttonOptions {
-            if options.isPressed { keys |= Key.select }
-        } else if pad.buttonX.isPressed {
-            keys |= Key.select
+    /// Turbo A / B from the controller: press and release 30 times a second while held.
+    private func updateTurboTimer() {
+        if controllerTurbo != 0 {
+            guard turboTimer == nil else { return }
+            turboPhase = true
+            let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+                guard let self = self, !self.closed else { return }
+                self.turboPhase.toggle()
+                self.applyKeys()
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            turboTimer = timer
+        } else {
+            turboTimer?.invalidate()
+            turboTimer = nil
+            turboPhase = false
         }
-        let stick = pad.leftThumbstick
-        if pad.dpad.left.isPressed || stick.xAxis.value < -0.5 { keys |= Key.left }
-        if pad.dpad.right.isPressed || stick.xAxis.value > 0.5 { keys |= Key.right }
-        if pad.dpad.up.isPressed || stick.yAxis.value > 0.5 { keys |= Key.up }
-        if pad.dpad.down.isPressed || stick.yAxis.value < -0.5 { keys |= Key.down }
-        return keys
     }
 
     // MARK: - Closing
@@ -978,9 +974,9 @@ final class EmulatorSession: ObservableObject, Identifiable {
             NotificationCenter.default.removeObserver(observer)
         }
         observers.removeAll()
-        for controller in GCController.controllers() {
-            controller.extendedGamepad?.valueChangedHandler = nil
-        }
+        ControllerHub.shared.detachHandlers()
+        turboTimer?.invalidate()
+        turboTimer = nil
         transport.onConnected = nil
         transport.onDisconnected = nil
         // The audio thread must never see a destroyed core.

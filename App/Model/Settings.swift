@@ -115,6 +115,8 @@ final class SettingsStore: ObservableObject {
     @Published var autoResume: Bool { didSet { defaults.set(autoResume, forKey: "autoResume") } }
     @Published var respectSilentSwitch: Bool { didSet { defaults.set(respectSilentSwitch, forKey: "respectSilentSwitch") } }
     @Published var swapControllerAB: Bool { didSet { defaults.set(swapControllerAB, forKey: "swapControllerAB") } }
+    /// Hide the on-screen buttons while a usable controller is connected.
+    @Published var hideTouchWhenController: Bool { didSet { defaults.set(hideTouchWhenController, forKey: "hideTouchWhenController") } }
 
     static let speedPresets: [Double] = [1.5, 2, 3, 4, 6, 8, 12, 16]
 
@@ -145,6 +147,7 @@ final class SettingsStore: ObservableObject {
             "autoResume": true,
             "respectSilentSwitch": false,
             "swapControllerAB": false,
+            "hideTouchWhenController": true,
         ])
         ffSpeed = min(32, max(1.1, d.double(forKey: "ffSpeed")))
         ffUnlimited = d.bool(forKey: "ffUnlimited")
@@ -170,6 +173,7 @@ final class SettingsStore: ObservableObject {
         autoResume = d.bool(forKey: "autoResume")
         respectSilentSwitch = d.bool(forKey: "respectSilentSwitch")
         swapControllerAB = d.bool(forKey: "swapControllerAB")
+        hideTouchWhenController = d.bool(forKey: "hideTouchWhenController")
     }
 
     /// How long the soft-reset combination must stay down, in milliseconds (0 = reset at once).

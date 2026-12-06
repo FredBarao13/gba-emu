@@ -419,4 +419,41 @@ do {
 }
 
 print("\(checks) verificações, \(failures) falhas")
+// MARK: - Controller mapping
+
+do {
+    let std = ControllerMapping.standard
+    let r1 = std.resolve([.b])
+    check(r1.keys == Key.a, "botão da direita = A")
+    check(std.resolve([.a]).keys == Key.b, "botão de baixo = B")
+    check(std.resolve([.dpadUp, .dpadRight]).keys == (Key.up | Key.right), "diagonal")
+    check(std.resolve([.stickLeft]).keys == Key.left, "analógico esquerda")
+    check(std.resolve([.y]).actions == [.fastForward], "Y = avanço rápido")
+    check(std.resolve([.home]).actions == [.menu], "Home = menu")
+    check(std.resolve([.l3]).keys == 0 && std.resolve([.l3]).actions.isEmpty, "botão sem função não faz nada")
+
+    var m = ControllerMapping.standard
+    m.learn(.x, for: .a)
+    check(m.buttons(for: .a) == [.x], "aprender: só um botão para A")
+    check(m.action(for: .b) == nil, "o botão antigo de A ficou livre")
+    check(m.resolve([.x]).keys == Key.a, "X agora é A")
+    m.learn(.x, for: .turboB)
+    check(m.buttons(for: .a).isEmpty && m.action(for: .x) == .turboB, "um botão nunca faz duas coisas")
+    check(m.resolve([.x]).turbo == Key.b && m.resolve([.x]).keys == 0, "turbo B vai em turbo, não em keys")
+    m.clear(.turboB)
+    check(m.action(for: .x) == nil, "limpar ação")
+
+    // Saving and loading
+    let data = ControllerMapping.standard.encoded()
+    check(ControllerMapping.decode(data) == ControllerMapping.standard, "salvar e carregar mantém tudo")
+    check(ControllerMapping.decode(nil) == ControllerMapping.standard, "sem arquivo: padrão")
+    check(ControllerMapping.decode(Data("lixo".utf8)) == ControllerMapping.standard, "arquivo quebrado: padrão")
+    let future = Data("{\"entries\":[{\"button\":\"a\",\"action\":\"b\"},{\"button\":\"zzz\",\"action\":\"a\"},{\"button\":\"x\",\"action\":\"voar\"}]}".utf8)
+    let loaded = ControllerMapping.decode(future)
+    check(loaded.action(for: .a) == .b && loaded.action(for: .x) == nil, "nomes desconhecidos são ignorados")
+    for action in ControllerAction.allCases {
+        check(!std.buttons(for: action).isEmpty || action == .turboA || action == .turboB || action == .quickSave || action == .quickLoad || action == .softReset, "padrão cobre \(action.rawValue)")
+    }
+}
+
 exit(failures == 0 ? 0 : 1)

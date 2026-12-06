@@ -8,6 +8,7 @@ struct EmulatorScreen: View {
     let onExit: () -> Void
 
     @ObservedObject private var layouts = LayoutStore.shared
+    @ObservedObject private var hub = ControllerHub.shared
     @Environment(\.scenePhase) private var scenePhase
     @State private var showMenu = false
 
@@ -26,7 +27,10 @@ struct EmulatorScreen: View {
             // During the link with yourself the J1/J2 switch must be reachable: if the layout has
             // no J1/J2 button of its own, the top bar (which has one) is shown.
             let switchMissing = session.linkMode == .selfLink && !shownItems.contains(where: { $0.kind == .playerSwitch })
-            let barVisible = layout.topBarVisible(landscape: landscape) || switchMissing
+            // With a controller the on-screen buttons can be hidden; the top bar (Menu, fast
+            // forward) then stays visible so the menu is always reachable by touch too.
+            let touchHidden = settings.hideTouchWhenController && hub.hasUsableController
+            let barVisible = layout.topBarVisible(landscape: landscape) || switchMissing || touchHidden
             ZStack {
                 Color.black.ignoresSafeArea()
                 if landscape && settings.landscapeFullscreen {
@@ -73,6 +77,14 @@ struct EmulatorScreen: View {
         .onDisappear {
             // Also covered by HomeView's onDismiss; doing it twice is harmless.
             OrientationController.shared.leaveGame()
+        }
+        .onChange(of: session.menuRequested) { requested in
+            guard requested else { return }
+            session.menuRequested = false
+            if !showMenu {
+                session.setMenuOpen(true)
+                showMenu = true
+            }
         }
         .onChange(of: scenePhase) { phase in
             switch phase {
@@ -156,9 +168,15 @@ struct EmulatorScreen: View {
         }
     }
 
-    private func controls(landscape: Bool, items: [ControlItem]) -> ControlsView {
-        return ControlsView(session: session, settings: settings, landscape: landscape, items: items,
-                            onAction: { kind in perform(kind) })
+    @ViewBuilder
+    private func controls(landscape: Bool, items: [ControlItem]) -> some View {
+        if settings.hideTouchWhenController && hub.hasUsableController {
+            // Nothing to touch: an empty area (the picture keeps its place).
+            Color.clear.allowsHitTesting(false)
+        } else {
+            ControlsView(session: session, settings: settings, landscape: landscape, items: items,
+                         onAction: { kind in perform(kind) })
+        }
     }
 
     // MARK: - Layouts

@@ -36,7 +36,8 @@ Não precisa de Mac nem de conta de desenvolvedor paga. O app expira a cada 7 di
 - A **barra do topo** (Menu e avanço rápido) pode ser escondida, mas só se o layout tiver o seu próprio botão Menu, para você nunca ficar sem acesso ao menu.
 - **Salvar e carregar rápido**: salvar num slot fixo ou **rotativo** (usa os primeiros slots, sempre o mais antigo), carregar o slot escolhido ou o **estado mais recente**,
   com **pergunta de confirmação** ao carregar (dá para desligar). O botão de soft reset da tela também pergunta antes, por padrão.
-- **Controles Bluetooth** (MFi, DualSense, Xbox): direita = A, baixo = B (dá para trocar), Menu = Start, Opções = Select, Y ou gatilho direito = avanço rápido.
+- **Controles Bluetooth** (MFi, Xbox, DualShock/DualSense, Switch Pro e controles que o iOS vê como "Pro Controller", como o GameSir Nova Lite): em Ajustes > Controle Bluetooth você vê se o iPhone reconhece o controle (com os botões apertados ao vivo), escolhe o que cada botão faz (**Aprender botão**: toque em "…" ao lado da ação e aperte o botão no controle), restaura o padrão e escolhe se os botões da tela somem quando há controle (ligado por padrão; o Menu e o avanço rápido do topo continuam na tela). Padrão: direita = A, baixo = B, ombros = L/R, + = Start, − ou esquerda = Select, cima ou R2 = avanço rápido, Home = menu do jogo. Ações extras mapeáveis: turbo A/B, salvar/carregar rápido, soft reset.
+  - GameSir Nova Lite: desligado, segure **Y + Home** até a luz piscar rápido em azul e conecte em "Pro Controller" (o modo Android, A + Home, pareia mas o iOS não entrega os botões a jogos).
 
 **Biblioteca**
 - Os jogos importados **ficam na tela inicial** até você removê-los (a lista é reconstruída a partir da pasta de ROMs).

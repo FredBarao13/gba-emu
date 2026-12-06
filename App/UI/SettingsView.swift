@@ -12,6 +12,7 @@ struct SettingsView: View {
             screenSection
             orientationSection
             layoutSection
+            controllerSection
             quickSection
             behaviourSection
             Section {
@@ -195,6 +196,18 @@ struct SettingsView: View {
         }
     }
 
+    private var controllerSection: some View {
+        Section {
+            NavigationLink {
+                ControllerSettingsView(settings: settings)
+            } label: {
+                Label("Controle Bluetooth", systemImage: "gamecontroller.fill")
+            }
+        } footer: {
+            Text("Escolha o que cada botão do controle faz, veja se o iPhone reconhece o seu controle e esconda os botões da tela quando houver um controle conectado.")
+        }
+    }
+
     // MARK: - Quick save / load
 
     private var quickSection: some View {
@@ -232,7 +245,6 @@ struct SettingsView: View {
         Section {
             Toggle("Continuar de onde parei", isOn: $settings.autoResume)
             Toggle("Respeitar o modo silencioso", isOn: $settings.respectSilentSwitch)
-            Toggle("Controle externo: trocar A e B", isOn: $settings.swapControllerAB)
         } header: {
             Text("Comportamento")
         } footer: {
