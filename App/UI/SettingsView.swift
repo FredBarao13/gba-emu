@@ -6,25 +6,72 @@ struct SettingsView: View {
     let library: GameLibrary
 
     var body: some View {
-        Form {
-            fastForwardSection
-            softResetSection
-            screenSection
-            orientationSection
-            layoutSection
-            controllerSection
-            quickSection
-            behaviourSection
+        List {
             Section {
-                Text("BIOS opcional: copie o arquivo gba_bios.bin para a pasta BIOS do app (app Arquivos > No meu iPhone > GBA Emu > BIOS). Sem ele, o emulador usa uma BIOS interna compatível.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            } header: {
-                Text("BIOS")
+                category("Tela e orientação", icon: "rectangle.on.rectangle", summary: orientationSummary) {
+                    displaySection
+                    orientationSection
+                }
+                category("Controles", icon: "gamecontroller") {
+                    layoutSection
+                    controllerSection
+                    touchButtonsSection
+                }
+                category("Avanço rápido", icon: "forward.fill", summary: settings.ffLabel) {
+                    fastForwardSection
+                }
+                category("Soft reset", icon: "arrow.counterclockwise", summary: softResetSummary) {
+                    softResetSection
+                }
+                category("Saves e estados", icon: "externaldrive") {
+                    resumeSection
+                    quickSection
+                }
+                category("Som e sistema", icon: "speaker.wave.2") {
+                    soundSection
+                    biosSection
+                }
+            } footer: {
+                Text("Tudo o que você muda aqui vale para todos os jogos, exceto o layout dos botões e o modo do analógico, que também podem ser escolhidos por jogo.")
             }
         }
         .navigationTitle("Ajustes")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// One line of the main list: opens a page with that group of settings.
+    private func category<Page: View>(_ title: String, icon: String, summary: String? = nil,
+                                      @ViewBuilder page: @escaping () -> Page) -> some View {
+        NavigationLink {
+            Form {
+                page()
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+        } label: {
+            HStack {
+                Label(title, systemImage: icon)
+                if let summary = summary {
+                    Spacer()
+                    Text(summary)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var orientationSummary: String {
+        switch settings.orientationMode {
+        case .auto: return "Automática"
+        case .portrait: return "Retrato"
+        case .landscape: return "Paisagem"
+        }
+    }
+
+    private var softResetSummary: String {
+        if settings.softResetCombo == .off { return "Desligado" }
+        return settings.softResetInstant ? "Na hora" : "Segurando"
     }
 
     // MARK: - Fast forward
@@ -119,9 +166,16 @@ struct SettingsView: View {
 
     // MARK: - Screen and controls
 
-    private var screenSection: some View {
+    private var displaySection: some View {
         Section {
             Toggle("Suavizar a imagem", isOn: $settings.smoothScreen)
+        } header: {
+            Text("Imagem")
+        }
+    }
+
+    private var touchButtonsSection: some View {
+        Section {
             Toggle("Vibração ao tocar nos botões", isOn: $settings.haptics)
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
@@ -144,7 +198,7 @@ struct SettingsView: View {
                 Slider(value: $settings.controlsOpacity, in: 0.2...1, step: 0.05)
             }
         } header: {
-            Text("Tela e controles")
+            Text("Botões na tela: aparência")
         }
     }
 
@@ -199,7 +253,7 @@ struct SettingsView: View {
     private var controllerSection: some View {
         Section {
             NavigationLink {
-                ControllerSettingsView(settings: settings)
+                ControllerSettingsView(settings: settings, library: library)
             } label: {
                 Label("Controle Bluetooth", systemImage: "gamecontroller.fill")
             }
@@ -239,16 +293,33 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Behaviour
+    // MARK: - Resume, sound, BIOS
 
-    private var behaviourSection: some View {
+    private var resumeSection: some View {
         Section {
             Toggle("Continuar de onde parei", isOn: $settings.autoResume)
+        } header: {
+            Text("Retomar o jogo")
+        } footer: {
+            Text("\"Continuar de onde parei\" retoma o jogo exatamente onde estava ao abri-lo de novo (só se você não tiver salvado dentro do jogo depois; nesse caso vale o save do jogo).")
+        }
+    }
+
+    private var soundSection: some View {
+        Section {
             Toggle("Respeitar o modo silencioso", isOn: $settings.respectSilentSwitch)
         } header: {
-            Text("Comportamento")
-        } footer: {
-            Text("\"Continuar de onde parei\" retoma o jogo exatamente onde estava ao abri-lo de novo (só se você não tiver salvado dentro do jogo depois; nesse caso vale o save do jogo). Controles Bluetooth: o botão da direita é o A e o de baixo é o B; Menu = Start, Opções = Select, Y ou gatilho direito = avanço rápido.")
+            Text("Som")
+        }
+    }
+
+    private var biosSection: some View {
+        Section {
+            Text("BIOS opcional: copie o arquivo gba_bios.bin para a pasta BIOS do app (app Arquivos > No meu iPhone > GBA Emu > BIOS). Sem ele, o emulador usa uma BIOS interna compatível.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        } header: {
+            Text("BIOS")
         }
     }
 }

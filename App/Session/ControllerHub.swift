@@ -36,6 +36,9 @@ final class ControllerHub: ObservableObject {
     private static let mappingKey = "controllerMapping.v1"
     private var started = false
     private var perController: [ObjectIdentifier: Set<PhysicalButton>] = [:]
+    private var stickState: [ObjectIdentifier: StickDirections] = [:]
+    /// How the stick is converted. The running game sets this (each game can have its own mode).
+    var analogConfig: () -> AnalogConfig = { AnalogConfig.standard }
     private var observers: [NSObjectProtocol] = []
 
     private init() {
@@ -96,6 +99,9 @@ final class ControllerHub: ObservableObject {
         for id in perController.keys where !alive.contains(id) {
             perController[id] = nil
         }
+        for id in stickState.keys where !alive.contains(id) {
+            stickState[id] = nil
+        }
         controllers = infos
         recompute()
     }
@@ -103,6 +109,7 @@ final class ControllerHub: ObservableObject {
     /// Stops listening (used when leaving the game; the list itself keeps updating).
     func detachHandlers() {
         onHeldChanged = nil
+        analogConfig = { AnalogConfig.standard }
     }
 
     // MARK: - Reading buttons
@@ -121,11 +128,15 @@ final class ControllerHub: ObservableObject {
         if pad.dpad.down.isPressed { down.insert(.dpadDown) }
         if pad.dpad.left.isPressed { down.insert(.dpadLeft) }
         if pad.dpad.right.isPressed { down.insert(.dpadRight) }
+        // The stick turns 360°; the GBA only has on/off directions. See AnalogStick.
         let stick = pad.leftThumbstick
-        if stick.yAxis.value > 0.5 { down.insert(.stickUp) }
-        if stick.yAxis.value < -0.5 { down.insert(.stickDown) }
-        if stick.xAxis.value < -0.5 { down.insert(.stickLeft) }
-        if stick.xAxis.value > 0.5 { down.insert(.stickRight) }
+        let directions = AnalogStick.process(x: Double(stick.xAxis.value), y: Double(stick.yAxis.value),
+                                             previous: stickState[id] ?? [], config: analogConfig())
+        stickState[id] = directions
+        if directions.contains(.up) { down.insert(.stickUp) }
+        if directions.contains(.down) { down.insert(.stickDown) }
+        if directions.contains(.left) { down.insert(.stickLeft) }
+        if directions.contains(.right) { down.insert(.stickRight) }
         if pad.buttonMenu.isPressed { down.insert(.start) }
         if let options = pad.buttonOptions, options.isPressed { down.insert(.select) }
         if let home = pad.buttonHome, home.isPressed { down.insert(.home) }

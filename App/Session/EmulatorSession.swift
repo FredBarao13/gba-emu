@@ -911,6 +911,11 @@ final class EmulatorSession: ObservableObject, Identifiable {
         hub.onHeldChanged = { [weak self] held in
             self?.controllerHeldChanged(held)
         }
+        // The stick mode can be set per game (and changed from the game menu while playing).
+        hub.analogConfig = { [weak self] in
+            guard let self = self else { return AnalogConfig.standard }
+            return self.settings.analogConfig(forGame: self.primary.game.stem)
+        }
         // A controller that was already holding buttons when the game opened.
         controllerHeldChanged(hub.held)
     }

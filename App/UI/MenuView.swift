@@ -47,6 +47,16 @@ struct MenuView: View {
                     } label: {
                         Label("Copiar progresso para outro save", systemImage: "doc.on.doc")
                     }
+                    if ControllerHub.shared.hasUsableController {
+                        Picker(selection: analogBinding) {
+                            Text("Analógico: padrão geral").tag(AnalogMode?.none)
+                            ForEach(AnalogMode.allCases) { mode in
+                                Text("Analógico: \(mode.label)").tag(Optional(mode))
+                            }
+                        } label: {
+                            Label("Analógico neste jogo", systemImage: "gamecontroller")
+                        }
+                    }
                 }
 
                 Section {
@@ -123,6 +133,15 @@ struct MenuView: View {
         case .selfLink: return "Link ativo: dois jogos"
         case .net: return "Link ativo: outro aparelho"
         }
+    }
+
+    /// This game's own stick mode (nil = the general one from Settings).
+    private var analogBinding: Binding<AnalogMode?> {
+        let stem = session.primary.game.stem
+        return Binding(
+            get: { settings.analogGameModes[stem] },
+            set: { settings.setAnalogMode($0, forGame: stem) }
+        )
     }
 
     private var holdText: String {

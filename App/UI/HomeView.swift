@@ -71,14 +71,21 @@ struct HomeView: View {
                         }
                         .accessibilityLabel(settings.libraryFavoritesOnly ? "Mostrar todos os jogos" : "Mostrar só os favoritos")
                         Menu {
-                            Picker("Ordenar por", selection: $settings.librarySort) {
-                                ForEach(LibrarySort.allCases) { sort in
-                                    Text(sort.label).tag(sort)
+                            Section("Ordenar por") {
+                                ForEach(LibrarySortKey.allCases) { key in
+                                    sortButton(key)
                                 }
                             }
-                            Toggle("Favoritos primeiro", isOn: $settings.libraryFavoritesFirst)
+                            Section {
+                                Button {
+                                    settings.librarySortReversed.toggle()
+                                } label: {
+                                    Label("Inverter a ordem", systemImage: "arrow.up.arrow.down")
+                                }
+                                Toggle("Favoritos primeiro", isOn: $settings.libraryFavoritesFirst)
+                            }
                         } label: {
-                            Image(systemName: "arrow.up.arrow.down")
+                            Image(systemName: settings.librarySortKey.isAscending(reversed: settings.librarySortReversed) ? "arrow.up" : "arrow.down")
                         }
                         .accessibilityLabel("Ordenar")
                     }
@@ -180,7 +187,7 @@ struct HomeView: View {
 
     /// The games to show: search, favorites filter and sort order applied.
     private var visibleGames: [GameEntry] {
-        let sort = settings.librarySort
+        let sort = settings.librarySortKey
         let rows = library.games.map { game -> LibraryRow in
             var size: Int64 = 0
             if sort.needsSize {
@@ -191,7 +198,7 @@ struct HomeView: View {
                               lastPlayed: game.lastPlayed, addedAt: game.addedAt, byteSize: size,
                               isFavorite: settings.isFavorite(game.stem))
         }
-        let ids = LibraryQuery.apply(rows, search: search, sort: sort,
+        let ids = LibraryQuery.apply(rows, search: search, key: sort, reversed: settings.librarySortReversed,
                                      favoritesFirst: settings.libraryFavoritesFirst,
                                      favoritesOnly: settings.libraryFavoritesOnly)
         let byID = Dictionary(library.games.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -223,6 +230,28 @@ struct HomeView: View {
                 }
             }
             .padding(16)
+        }
+    }
+
+    /// One line of the sort menu. The chosen key shows an arrow and its direction; touching it
+    /// again reverses the order, touching another key starts with that key's natural order.
+    private func sortButton(_ key: LibrarySortKey) -> some View {
+        let selected = settings.librarySortKey == key
+        let reversed = settings.librarySortReversed
+        return Button {
+            if selected {
+                settings.librarySortReversed.toggle()
+            } else {
+                settings.librarySortKey = key
+                settings.librarySortReversed = false
+            }
+        } label: {
+            if selected {
+                Label("\(key.label) (\(key.directionText(reversed: reversed)))",
+                      systemImage: key.isAscending(reversed: reversed) ? "arrow.up" : "arrow.down")
+            } else {
+                Text(key.label)
+            }
         }
     }
 

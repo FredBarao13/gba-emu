@@ -119,11 +119,39 @@ final class SettingsStore: ObservableObject {
     @Published var hideTouchWhenController: Bool { didSet { defaults.set(hideTouchWhenController, forKey: "hideTouchWhenController") } }
 
     // Home screen
-    @Published var librarySort: LibrarySort { didSet { defaults.set(librarySort.rawValue, forKey: "librarySort") } }
+    @Published var librarySortKey: LibrarySortKey { didSet { defaults.set(librarySortKey.rawValue, forKey: "librarySortKey") } }
+    /// The arrow next to the sort key: reverses its natural order.
+    @Published var librarySortReversed: Bool { didSet { defaults.set(librarySortReversed, forKey: "librarySortReversed") } }
     @Published var libraryFavoritesFirst: Bool { didSet { defaults.set(libraryFavoritesFirst, forKey: "libraryFavoritesFirst") } }
     @Published var libraryFavoritesOnly: Bool { didSet { defaults.set(libraryFavoritesOnly, forKey: "libraryFavoritesOnly") } }
     /// Games marked with a star, by ROM file name without extension (so it survives a re-import).
     @Published private(set) var favoriteGames: Set<String> { didSet { defaults.set(Array(favoriteGames).sorted(), forKey: "favoriteGames") } }
+
+    // Analog stick
+    @Published var analogMode: AnalogMode { didSet { defaults.set(analogMode.rawValue, forKey: "analogMode") } }
+    @Published var analogDeadzone: Double { didSet { defaults.set(analogDeadzone, forKey: "analogDeadzone") } }
+    /// A different mode for one game, by ROM file name without extension.
+    @Published private(set) var analogGameModes: [String: AnalogMode] {
+        didSet { defaults.set(analogGameModes.mapValues { $0.rawValue }, forKey: "analogGameModes") }
+    }
+
+    /// The mode a game uses: its own if set, else the general one.
+    func analogMode(forGame stem: String) -> AnalogMode {
+        return analogGameModes[stem] ?? analogMode
+    }
+
+    /// nil = use the general mode.
+    func setAnalogMode(_ mode: AnalogMode?, forGame stem: String) {
+        if let mode = mode {
+            analogGameModes[stem] = mode
+        } else {
+            analogGameModes[stem] = nil
+        }
+    }
+
+    func analogConfig(forGame stem: String) -> AnalogConfig {
+        return AnalogConfig(mode: analogMode(forGame: stem), deadzone: analogDeadzone)
+    }
 
     func isFavorite(_ stem: String) -> Bool {
         return favoriteGames.contains(stem)
@@ -167,7 +195,10 @@ final class SettingsStore: ObservableObject {
             "respectSilentSwitch": false,
             "swapControllerAB": false,
             "hideTouchWhenController": true,
-            "librarySort": LibrarySort.lastPlayed.rawValue,
+            "librarySortKey": LibrarySortKey.lastPlayed.rawValue,
+            "librarySortReversed": false,
+            "analogMode": AnalogMode.fourWay.rawValue,
+            "analogDeadzone": AnalogStick.defaultDeadzone,
             "libraryFavoritesFirst": true,
             "libraryFavoritesOnly": false,
         ])
@@ -196,7 +227,24 @@ final class SettingsStore: ObservableObject {
         respectSilentSwitch = d.bool(forKey: "respectSilentSwitch")
         swapControllerAB = d.bool(forKey: "swapControllerAB")
         hideTouchWhenController = d.bool(forKey: "hideTouchWhenController")
-        librarySort = LibrarySort(rawValue: d.string(forKey: "librarySort") ?? "") ?? .lastPlayed
+        if let key = LibrarySortKey(rawValue: d.string(forKey: "librarySortKey") ?? "") {
+            librarySortKey = key
+            librarySortReversed = d.bool(forKey: "librarySortReversed")
+        } else if let old = LibrarySortKey.migrate(legacy: d.string(forKey: "librarySort") ?? "") {
+            // The choice saved by the previous version.
+            librarySortKey = old.key
+            librarySortReversed = old.reversed
+        } else {
+            librarySortKey = .lastPlayed
+            librarySortReversed = false
+        }
+        analogMode = AnalogMode(rawValue: d.string(forKey: "analogMode") ?? "") ?? .fourWay
+        analogDeadzone = min(AnalogStick.maxDeadzone, max(AnalogStick.minDeadzone, d.double(forKey: "analogDeadzone")))
+        var overrides: [String: AnalogMode] = [:]
+        for (stem, raw) in (d.dictionary(forKey: "analogGameModes") as? [String: String]) ?? [:] {
+            if let mode = AnalogMode(rawValue: raw) { overrides[stem] = mode }
+        }
+        analogGameModes = overrides
         libraryFavoritesFirst = d.bool(forKey: "libraryFavoritesFirst")
         libraryFavoritesOnly = d.bool(forKey: "libraryFavoritesOnly")
         favoriteGames = Set(d.stringArray(forKey: "favoriteGames") ?? [])

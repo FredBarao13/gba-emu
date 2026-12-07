@@ -3,29 +3,61 @@ import Foundation
 // Search, sort and favorites filter of the home screen, as plain data so it can be tested on
 // Linux (scripts/test_layout_linux.sh).
 
-enum LibrarySort: String, CaseIterable, Identifiable {
+/// What the list is sorted by. Each key has a natural order (the one you get first); the arrow
+/// button next to it reverses that order.
+enum LibrarySortKey: String, CaseIterable, Identifiable {
     case lastPlayed
-    case titleAscending
-    case titleDescending
+    case title
     case recentlyAdded
-    case sizeDescending
-    case sizeAscending
+    case size
 
     var id: String { return rawValue }
 
     var label: String {
         switch self {
         case .lastPlayed: return "Último jogado"
-        case .titleAscending: return "Nome (A–Z)"
-        case .titleDescending: return "Nome (Z–A)"
-        case .recentlyAdded: return "Adicionado recentemente"
-        case .sizeDescending: return "Tamanho (maior primeiro)"
-        case .sizeAscending: return "Tamanho (menor primeiro)"
+        case .title: return "Nome"
+        case .recentlyAdded: return "Adicionado"
+        case .size: return "Tamanho"
         }
     }
 
     var needsSize: Bool {
-        return self == .sizeDescending || self == .sizeAscending
+        return self == .size
+    }
+
+    /// True when the natural order, read as values, goes up (A to Z). The others start with the
+    /// biggest value first (newest, largest).
+    var naturalIsAscending: Bool {
+        return self == .title
+    }
+
+    /// The direction as shown by the arrow: up = values go up (A–Z, oldest, smallest).
+    func isAscending(reversed: Bool) -> Bool {
+        return naturalIsAscending != reversed
+    }
+
+    /// Words for the current direction, e.g. "A–Z" or "maior primeiro".
+    func directionText(reversed: Bool) -> String {
+        switch self {
+        case .title: return reversed ? "Z–A" : "A–Z"
+        case .lastPlayed: return reversed ? "mais antigo primeiro" : "mais recente primeiro"
+        case .recentlyAdded: return reversed ? "mais antigo primeiro" : "mais novo primeiro"
+        case .size: return reversed ? "menor primeiro" : "maior primeiro"
+        }
+    }
+
+    /// Reads the value an earlier version saved ("titleDescending"...), so the player's choice survives the update.
+    static func migrate(legacy raw: String) -> (key: LibrarySortKey, reversed: Bool)? {
+        switch raw {
+        case "lastPlayed": return (.lastPlayed, false)
+        case "titleAscending": return (.title, false)
+        case "titleDescending": return (.title, true)
+        case "recentlyAdded": return (.recentlyAdded, false)
+        case "sizeDescending": return (.size, false)
+        case "sizeAscending": return (.size, true)
+        default: return nil
+        }
     }
 }
 
@@ -61,7 +93,7 @@ enum LibraryQuery {
     }
 
     /// The ids in the order they should be shown.
-    static func apply(_ rows: [LibraryRow], search: String, sort: LibrarySort,
+    static func apply(_ rows: [LibraryRow], search: String, key: LibrarySortKey, reversed: Bool,
                       favoritesFirst: Bool, favoritesOnly: Bool) -> [UUID] {
         var list = rows.filter { matches($0, search: search) }
         if favoritesOnly {
@@ -71,25 +103,27 @@ enum LibraryQuery {
             if favoritesFirst && !favoritesOnly && a.isFavorite != b.isFavorite {
                 return a.isFavorite
             }
-            return isBefore(a, b, sort: sort)
+            return isBefore(a, b, key: key, reversed: reversed)
         }
         return list.map { $0.id }
     }
 
+    /// Same name: keep the order stable.
     private static func titleBefore(_ a: LibraryRow, _ b: LibraryRow) -> Bool {
         let result = compareTitles(a.title, b.title)
         if result != .orderedSame { return result == .orderedAscending }
-        // Same name: keep the order stable.
         if a.addedAt != b.addedAt { return a.addedAt < b.addedAt }
         return a.id.uuidString < b.id.uuidString
     }
 
-    private static func isBefore(_ a: LibraryRow, _ b: LibraryRow, sort: LibrarySort) -> Bool {
-        switch sort {
+    /// `reversed` flips the main criterion only; games that tie on it stay in A–Z order, and
+    /// games that were never played stay at the end.
+    private static func isBefore(_ a: LibraryRow, _ b: LibraryRow, key: LibrarySortKey, reversed: Bool) -> Bool {
+        switch key {
         case .lastPlayed:
             switch (a.lastPlayed, b.lastPlayed) {
             case let (x?, y?):
-                if x != y { return x > y }
+                if x != y { return reversed ? x < y : x > y }
             case (_?, nil):
                 return true
             case (nil, _?):
@@ -98,20 +132,17 @@ enum LibraryQuery {
                 break
             }
             return titleBefore(a, b)
-        case .titleAscending:
-            return titleBefore(a, b)
-        case .titleDescending:
+        case .title:
             let result = compareTitles(a.title, b.title)
-            if result != .orderedSame { return result == .orderedDescending }
+            if result != .orderedSame {
+                return reversed ? result == .orderedDescending : result == .orderedAscending
+            }
             return titleBefore(a, b)
         case .recentlyAdded:
-            if a.addedAt != b.addedAt { return a.addedAt > b.addedAt }
+            if a.addedAt != b.addedAt { return reversed ? a.addedAt < b.addedAt : a.addedAt > b.addedAt }
             return titleBefore(a, b)
-        case .sizeDescending:
-            if a.byteSize != b.byteSize { return a.byteSize > b.byteSize }
-            return titleBefore(a, b)
-        case .sizeAscending:
-            if a.byteSize != b.byteSize { return a.byteSize < b.byteSize }
+        case .size:
+            if a.byteSize != b.byteSize { return reversed ? a.byteSize < b.byteSize : a.byteSize > b.byteSize }
             return titleBefore(a, b)
         }
     }

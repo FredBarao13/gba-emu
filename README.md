@@ -36,7 +36,11 @@ Não precisa de Mac nem de conta de desenvolvedor paga. O app expira a cada 7 di
 - A **barra do topo** (Menu e avanço rápido) pode ser escondida, mas só se o layout tiver o seu próprio botão Menu, para você nunca ficar sem acesso ao menu.
 - **Salvar e carregar rápido**: salvar num slot fixo ou **rotativo** (usa os primeiros slots, sempre o mais antigo), carregar o slot escolhido ou o **estado mais recente**,
   com **pergunta de confirmação** ao carregar (dá para desligar). O botão de soft reset da tela também pergunta antes, por padrão.
+- **Ajustes em categorias**: Tela e orientação, Controles, Avanço rápido, Soft reset, Saves e estados, Som e sistema.
 - **Controles Bluetooth** (MFi, Xbox, DualShock/DualSense, Switch Pro e controles que o iOS vê como "Pro Controller", como o GameSir Nova Lite): em Ajustes > Controle Bluetooth você vê se o iPhone reconhece o controle (com os botões apertados ao vivo), escolhe o que cada botão faz (**Aprender botão**: toque em "…" ao lado da ação e aperte o botão no controle), restaura o padrão e escolhe se os botões da tela somem quando há controle (ligado por padrão; o Menu e o avanço rápido do topo continuam na tela). Padrão: direita = A, baixo = B, ombros = L/R, + = Start, − ou esquerda = Select, cima ou R2 = avanço rápido, Home = menu do jogo. Ações extras mapeáveis: turbo A/B, salvar/carregar rápido, soft reset.
+  - **Analógico**: o analógico esquerdo vira direcional. **4 direções (fluido)**, o padrão, aciona uma direção só: na diagonal vale o lado para onde ele está mais inclinado, e só troca quando
+    ele se inclina claramente para o outro lado (sem "tranco" ao virar, como no Pokémon FireRed do Switch). **8 direções** dá diagonais de verdade, para jogos em que se anda em todas as direções.
+    Escolha o modo geral e a zona morta em Ajustes > Controles > Controle Bluetooth, um modo diferente por jogo na mesma tela, ou dentro do jogo em Menu > "Analógico neste jogo".
   - GameSir Nova Lite: desligado, segure **Y + Home** até a luz piscar rápido em azul e conecte em "Pro Controller" (o modo Android, A + Home, pareia mas o iOS não entrega os botões a jogos).
 
 **Biblioteca**
@@ -46,7 +50,8 @@ Não precisa de Mac nem de conta de desenvolvedor paga. O app expira a cada 7 di
 - **Pesquisa** pelo nome (ignora maiúsculas e acentos; também acha pelo nome oficial do jogo e pelo código do cartucho). Puxe a lista para baixo para ver a barra.
 - **Favoritos**: estrela no menu do jogo; os favoritos ganham uma estrela na capa. O botão de estrela no topo mostra só os favoritos.
   O favorito vale para a ROM, então continua se você remover e importar o mesmo jogo de novo.
-- **Ordenar** (botão de setas no topo): último jogado, nome A–Z, nome Z–A, adicionado recentemente, tamanho (maior ou menor primeiro), e a opção "Favoritos primeiro". O app lembra a escolha.
+- **Ordenar** (botão de seta no topo): **Último jogado**, **Nome**, **Adicionado** e **Tamanho**, cada um com uma **seta que inverte a ordem**
+  (toque de novo no item escolhido, ou em "Inverter a ordem"): Nome A–Z ↔ Z–A, mais recente ↔ mais antigo, maior ↔ menor. Também há "Favoritos primeiro". O app lembra a escolha.
 - **Capa da galeria**: "Escolher capa da galeria…" abre as suas fotos; você arrasta e dá zoom para enquadrar (moldura 3:2) e a capa é salva em 720×480. "Usar a capa automática" volta à última imagem do jogo.
 
 **Saves que não se perdem**
@@ -95,7 +100,7 @@ Não precisa de Mac nem de conta de desenvolvedor paga. O app expira a cada 7 di
 |---|---|
 | Núcleo mGBA + ponte C (`Bridge/`) | Compilado e testado no Linux (`scripts/test_linux.sh`, inclusive com ASAN/UBSAN): execução, teclas, vídeo, pausa, velocidade, save states, cheats, link local, troca de jogador 1/2, link por rede, soft reset, persistência dos saves. |
 | Swift sem tela (`App/Model`, `App/Engine`, `App/Session`) | Typecheck no Linux com o compilador Swift e, depois, compilado no SDK real do iOS. |
-| Lógica dos botões, layouts, mapeamento do controle e operações de save (`ControlsLayout.swift`, `LayoutRepository.swift`, `QuickSlots.swift`, `ControllerMapping.swift`, `SaveOps.swift`, `LibraryQuery.swift`) | Testada no Linux com `scripts/test_layout_linux.sh` (posições, limites da tela, sem sobreposição, arquivos de layout, slots do save rápido, mapeamento, copiar/trocar/apagar/restaurar saves, pesquisa/ordem/favoritos e a conta do recorte da capa). |
+| Lógica dos botões, layouts, mapeamento do controle e operações de save (`ControlsLayout.swift`, `LayoutRepository.swift`, `QuickSlots.swift`, `ControllerMapping.swift`, `SaveOps.swift`, `LibraryQuery.swift`, `AnalogStick.swift`) | Testada no Linux com `scripts/test_layout_linux.sh` (posições, limites da tela, sem sobreposição, arquivos de layout, slots do save rápido, mapeamento, copiar/trocar/apagar/restaurar saves, pesquisa/ordem/favoritos, a conta do recorte da capa e a conversão do analógico em 4 e 8 direções). |
 | Telas (`App/UI`) | Compiladas e linkadas com Xcode 16.4 / SDK iOS 18.5 no Mac da nuvem do GitHub (`.github/workflows/build-ios.yml`). |
 | No iPhone | **Funcionando no iPhone do autor**, incluindo a **troca de Pokémon entre dois saves do mesmo jogo**. O **link por Bluetooth/Wi-Fi entre dois aparelhos** ainda **não foi testado em dois aparelhos reais**. |
 

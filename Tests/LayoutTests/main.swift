@@ -607,30 +607,43 @@ do {
         row("Metroid 10", played: nil, added: 5, size: 4_000_000),
         row("Metroid 2", played: nil, added: 6, size: 4_000_000),
     ]
-    func run(_ sort: LibrarySort, first: Bool = false, only: Bool = false, search: String = "") -> [String] {
-        return titles(rows, LibraryQuery.apply(rows, search: search, sort: sort, favoritesFirst: first, favoritesOnly: only))
+    func run(_ key: LibrarySortKey, reversed: Bool = false, first: Bool = false, only: Bool = false, search: String = "") -> [String] {
+        return titles(rows, LibraryQuery.apply(rows, search: search, key: key, reversed: reversed, favoritesFirst: first, favoritesOnly: only))
     }
 
     check(run(.lastPlayed) == ["Zelda Minish Cap", "Pokémon Emerald", "Pokémon FireRed", "advance wars", "Metroid 2", "Metroid 10"], "ordem: último jogado, nunca jogados por nome")
-    check(run(.titleAscending) == ["advance wars", "Metroid 2", "Metroid 10", "Pokémon Emerald", "Pokémon FireRed", "Zelda Minish Cap"], "ordem A–Z (sem diferenciar maiúscula, números em ordem)")
-    check(run(.titleDescending) == ["Zelda Minish Cap", "Pokémon FireRed", "Pokémon Emerald", "Metroid 10", "Metroid 2", "advance wars"], "ordem Z–A")
+    check(run(.lastPlayed, reversed: true) == ["Pokémon FireRed", "Pokémon Emerald", "Zelda Minish Cap", "advance wars", "Metroid 2", "Metroid 10"], "seta: mais antigo primeiro, nunca jogados continuam no fim")
+    check(run(.title) == ["advance wars", "Metroid 2", "Metroid 10", "Pokémon Emerald", "Pokémon FireRed", "Zelda Minish Cap"], "ordem A–Z (sem diferenciar maiúscula, números em ordem)")
+    check(run(.title, reversed: true) == ["Zelda Minish Cap", "Pokémon FireRed", "Pokémon Emerald", "Metroid 10", "Metroid 2", "advance wars"], "seta: Z–A")
     check(run(.recentlyAdded).first == "Metroid 2" && run(.recentlyAdded).last == "Pokémon FireRed", "ordem: adicionados recentemente")
-    check(run(.sizeDescending).last == "Metroid 10" && run(.sizeDescending).first == "Pokémon Emerald", "ordem: maior primeiro (empate por nome)")
-    check(run(.sizeAscending).first == "Metroid 2" && run(.sizeAscending).last == "Zelda Minish Cap", "ordem: menor primeiro")
-    check(run(.titleAscending, first: true).prefix(2) == ["Pokémon Emerald", "Pokémon FireRed"], "favoritos primeiro")
-    check(run(.titleAscending, first: true).dropFirst(2).first == "advance wars", "depois dos favoritos, o resto na ordem escolhida")
-    check(run(.titleAscending, only: true) == ["Pokémon Emerald", "Pokémon FireRed"], "só favoritos")
-    check(run(.titleAscending, search: "pokemon") == ["Pokémon Emerald", "Pokémon FireRed"], "busca sem acento e sem maiúscula")
-    check(run(.titleAscending, search: "POKÉMON fire") == ["Pokémon FireRed"], "busca com várias palavras")
-    check(run(.titleAscending, search: "legend zelda") == ["Zelda Minish Cap"], "busca no nome conhecido do jogo")
-    check(run(.titleAscending, search: "bpee") == ["Pokémon Emerald"], "busca pelo código do cartucho")
-    check(run(.titleAscending, search: "   ").count == 6, "busca só com espaços mostra tudo")
-    check(run(.titleAscending, search: "xyz").isEmpty, "busca sem resultado")
-    check(run(.titleAscending, only: true, search: "pokemon").count == 2 && run(.titleAscending, only: true, search: "zelda").isEmpty, "busca junto com só favoritos")
+    check(run(.recentlyAdded, reversed: true).first == "Pokémon FireRed" && run(.recentlyAdded, reversed: true).last == "Metroid 2", "seta: adicionado há mais tempo primeiro")
+    check(run(.size).first == "Pokémon Emerald" && run(.size).last == "Metroid 10", "ordem: maior primeiro (empate por nome)")
+    check(run(.size, reversed: true).first == "Metroid 2" && run(.size, reversed: true).last == "Zelda Minish Cap", "seta: menor primeiro (empate por nome)")
+    check(run(.size, reversed: true) == ["Metroid 2", "Metroid 10", "advance wars", "Pokémon Emerald", "Pokémon FireRed", "Zelda Minish Cap"], "seta: tamanho completo")
+    check(run(.title, reversed: true, first: true).prefix(2) == ["Pokémon FireRed", "Pokémon Emerald"], "favoritos primeiro também com a seta")
+    check(run(.title, first: true).prefix(2) == ["Pokémon Emerald", "Pokémon FireRed"], "favoritos primeiro")
+    check(run(.title, first: true).dropFirst(2).first == "advance wars", "depois dos favoritos, o resto na ordem escolhida")
+    check(run(.title, only: true) == ["Pokémon Emerald", "Pokémon FireRed"], "só favoritos")
+    check(run(.title, search: "pokemon") == ["Pokémon Emerald", "Pokémon FireRed"], "busca sem acento e sem maiúscula")
+    check(run(.title, search: "POKÉMON fire") == ["Pokémon FireRed"], "busca com várias palavras")
+    check(run(.title, search: "legend zelda") == ["Zelda Minish Cap"], "busca no nome conhecido do jogo")
+    check(run(.title, search: "bpee") == ["Pokémon Emerald"], "busca pelo código do cartucho")
+    check(run(.title, search: "   ").count == 6, "busca só com espaços mostra tudo")
+    check(run(.title, search: "xyz").isEmpty, "busca sem resultado")
+    check(run(.title, only: true, search: "pokemon").count == 2 && run(.title, only: true, search: "zelda").isEmpty, "busca junto com só favoritos")
     let dup = [row("Jogo", added: 2), row("Jogo", added: 1)]
-    let order1 = LibraryQuery.apply(dup, search: "", sort: .titleAscending, favoritesFirst: false, favoritesOnly: false)
-    let order2 = LibraryQuery.apply(dup.reversed(), search: "", sort: .titleAscending, favoritesFirst: false, favoritesOnly: false)
+    let order1 = LibraryQuery.apply(dup, search: "", key: .title, reversed: false, favoritesFirst: false, favoritesOnly: false)
+    let order2 = LibraryQuery.apply(dup.reversed(), search: "", key: .title, reversed: false, favoritesFirst: false, favoritesOnly: false)
     check(order1 == order2, "mesmo nome: ordem estável")
+
+    // Direction arrow and saved choice from the previous version
+    check(LibrarySortKey.title.isAscending(reversed: false) && !LibrarySortKey.title.isAscending(reversed: true), "seta: nome sobe em A–Z")
+    check(!LibrarySortKey.size.isAscending(reversed: false) && LibrarySortKey.size.isAscending(reversed: true), "seta: tamanho desce em maior primeiro")
+    check(LibrarySortKey.title.directionText(reversed: true) == "Z–A" && LibrarySortKey.size.directionText(reversed: false) == "maior primeiro", "texto da direção")
+    check(LibrarySortKey.migrate(legacy: "titleDescending")?.key == .title && LibrarySortKey.migrate(legacy: "titleDescending")?.reversed == true, "migração: Z–A")
+    check(LibrarySortKey.migrate(legacy: "sizeAscending")?.key == .size && LibrarySortKey.migrate(legacy: "sizeAscending")?.reversed == true, "migração: menor primeiro")
+    check(LibrarySortKey.migrate(legacy: "recentlyAdded")?.reversed == false && LibrarySortKey.migrate(legacy: "lastPlayed")?.key == .lastPlayed, "migração: padrões")
+    check(LibrarySortKey.migrate(legacy: "lixo") == nil, "migração: valor desconhecido")
 
     // Cover crop
     let w = 300.0, h = 200.0
@@ -662,6 +675,76 @@ do {
         }
     }
     check(covers, "a foto sempre cobre a capa inteira, sem faixa vazia")
+}
+
+// MARK: - Analog stick
+
+do {
+    func dirs(_ angle: Double, _ length: Double = 1) -> (Double, Double) {
+        let r = angle * Double.pi / 180
+        return (cos(r) * length, sin(r) * length)
+    }
+    let four = AnalogConfig(mode: .fourWay, deadzone: 0.35)
+    let eight = AnalogConfig(mode: .eightWay, deadzone: 0.35)
+    func run(_ angle: Double, _ config: AnalogConfig, _ previous: StickDirections = [], length: Double = 1) -> StickDirections {
+        let (x, y) = dirs(angle, length)
+        return AnalogStick.process(x: x, y: y, previous: previous, config: config)
+    }
+
+    // 4 directions: cardinals
+    check(run(0, four) == .right && run(90, four) == .up && run(180, four) == .left && run(270, four) == .down, "4 dir: pontos cardeais")
+    // never two directions, at any angle, from any previous state
+    var neverTwo = true
+    var previous: StickDirections = []
+    for angle in stride(from: 0.0, through: 720.0, by: 0.5) {
+        previous = run(angle, four, previous)
+        if previous.rawValue.nonzeroBitCount != 1 { neverTwo = false }
+    }
+    check(neverTwo, "4 dir: sempre exatamente uma direção ao girar 360°")
+    // turning slowly: the direction changes only a few times (no stutter), once per quarter turn
+    var changes = 0
+    var last: StickDirections = []
+    previous = []
+    for angle in stride(from: 0.0, through: 360.0, by: 0.25) {
+        previous = run(angle, four, previous)
+        if previous != last { changes += 1; last = previous }
+    }
+    check(changes == 5, "4 dir: girar 360° troca de direção só 4 vezes (mais a primeira)")
+    // jitter around the diagonal does not flip the direction
+    previous = run(40, four)           // right
+    var flips = 0
+    for angle in [44.0, 46.0, 43.0, 47.0, 45.0, 48.0, 42.0, 49.0, 44.0] {
+        let next = run(angle, four, previous)
+        if next != previous { flips += 1 }
+        previous = next
+    }
+    check(flips == 0, "4 dir: tremida na diagonal não troca a direção")
+    check(run(55, four, .right) == .up, "4 dir: inclinando bem para o outro eixo, troca")
+    check(run(35, four, .up) == .right, "4 dir: e volta, na outra direção")
+    // dead zone and release hysteresis
+    check(run(10, four, [], length: 0.3).isEmpty, "zona morta: não aperta abaixo do limite")
+    check(run(10, four, [], length: 0.36) == .right, "zona morta: aperta acima do limite")
+    check(run(10, four, .right, length: 0.30) == .right, "zona morta: já apertado, segura até cair bem")
+    check(run(10, four, .right, length: 0.20).isEmpty, "zona morta: solta quando cai bastante")
+    check(AnalogStick.process(x: 0, y: 0, previous: .up, config: four).isEmpty, "centro solta tudo")
+    check(AnalogStick.process(x: 0, y: 0.8, previous: [], config: AnalogConfig(mode: .fourWay, deadzone: 0.9)) == .up, "zona morta é limitada (0,7): 0,8 aciona")
+    check(AnalogStick.process(x: 0, y: 0.5, previous: [], config: AnalogConfig(mode: .fourWay, deadzone: 0.9)).isEmpty, "zona morta é limitada (0,7): 0,5 não aciona")
+    check(AnalogStick.process(x: 0, y: 0.1, previous: [], config: AnalogConfig(mode: .fourWay, deadzone: 0.0)).isEmpty, "zona morta mínima (0,15)")
+
+    // 8 directions
+    check(run(0, eight) == .right && run(90, eight) == .up && run(180, eight) == .left && run(270, eight) == .down, "8 dir: cardeais")
+    check(run(45, eight) == [.up, .right] && run(135, eight) == [.up, .left] && run(225, eight) == [.down, .left] && run(315, eight) == [.down, .right], "8 dir: diagonais")
+    check(run(15, eight) == .right && run(75, eight) == .up, "8 dir: perto do eixo é só o eixo")
+    check(run(30, eight) == [.up, .right], "8 dir: 30° já é diagonal")
+    check(run(22, eight, [.up, .right]) == [.up, .right], "8 dir: já em diagonal, segura até chegar bem perto do eixo")
+    check(run(15, eight, [.up, .right]) == .right, "8 dir: e solta a diagonal")
+    var eightAlways = true
+    var prev8: StickDirections = []
+    for angle in stride(from: 0.0, through: 360.0, by: 1.0) {
+        prev8 = run(angle, eight, prev8)
+        if prev8.isEmpty { eightAlways = false }
+    }
+    check(eightAlways, "8 dir: nunca fica sem direção com o analógico empurrado")
 }
 
 print("\(checks) verificações, \(failures) falhas")

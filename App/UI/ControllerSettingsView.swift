@@ -4,6 +4,7 @@ import SwiftUI
 /// the button mapping (with "learn by pressing") and the option to hide the on-screen buttons.
 struct ControllerSettingsView: View {
     @ObservedObject var settings: SettingsStore
+    @ObservedObject var library: GameLibrary
     @ObservedObject private var hub = ControllerHub.shared
 
     @State private var confirmReset = false
@@ -12,6 +13,10 @@ struct ControllerSettingsView: View {
         List {
             detectedSection
             optionSection
+            analogSection
+            if !library.games.isEmpty {
+                analogGamesSection
+            }
             if hub.hasUsableController {
                 mappingSection
             }
@@ -27,8 +32,21 @@ struct ControllerSettingsView: View {
         }
         .navigationTitle("Controle Bluetooth")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { hub.start() }
-        .onDisappear { hub.cancelLearning() }
+        .onAppear {
+            hub.start()
+            // Outside a game, the live "Apertando agora" shows the general stick mode.
+            if hub.onHeldChanged == nil {
+                hub.analogConfig = { [settings] in
+                    AnalogConfig(mode: settings.analogMode, deadzone: settings.analogDeadzone)
+                }
+            }
+        }
+        .onDisappear {
+            hub.cancelLearning()
+            if hub.onHeldChanged == nil {
+                hub.detachHandlers()
+            }
+        }
         .confirmationDialog("Restaurar o mapeamento padrão?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Restaurar", role: .destructive) {
                 hub.resetMapping()
@@ -102,6 +120,57 @@ struct ControllerSettingsView: View {
         } footer: {
             Text("Quando um controle está conectado, os botões da tela somem e só ficam o Menu e o avanço rápido no topo. Desligue para continuar vendo os botões. Também dá para abrir o menu pelo botão mapeado como \"Menu do jogo\".")
         }
+    }
+
+    // MARK: - Analog stick
+
+    private var analogSection: some View {
+        Section {
+            Picker("Modo do analógico", selection: $settings.analogMode) {
+                ForEach(AnalogMode.allCases) { mode in
+                    Text(mode.label).tag(mode)
+                }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Zona morta")
+                    Spacer()
+                    Text("\(Int((settings.analogDeadzone * 100).rounded()))%")
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                Slider(value: $settings.analogDeadzone, in: AnalogStick.minDeadzone...AnalogStick.maxDeadzone, step: 0.05)
+            }
+        } header: {
+            Text("Analógico")
+        } footer: {
+            Text("\(settings.analogMode.detail) No modo de 4 direções o analógico aciona uma direção só: a diagonal vai para o lado em que ele está mais inclinado e a direção só muda quando ele se inclina claramente para o outro lado, então virar fica fluido. A zona morta é o quanto precisa empurrar antes de contar.")
+        }
+    }
+
+    private var analogGamesSection: some View {
+        Section {
+            ForEach(library.games) { game in
+                Picker(game.title, selection: analogGameBinding(game)) {
+                    Text("Padrão geral").tag(AnalogMode?.none)
+                    ForEach(AnalogMode.allCases) { mode in
+                        Text(mode.label).tag(Optional(mode))
+                    }
+                }
+                .pickerStyle(.menu)
+            }
+        } header: {
+            Text("Analógico por jogo")
+        } footer: {
+            Text("Use 8 direções só nos jogos em que se anda em todas as direções. Dentro do jogo também dá para trocar em Menu > Analógico neste jogo.")
+        }
+    }
+
+    private func analogGameBinding(_ game: GameEntry) -> Binding<AnalogMode?> {
+        return Binding(
+            get: { settings.analogGameModes[game.stem] },
+            set: { settings.setAnalogMode($0, forGame: game.stem) }
+        )
     }
 
     // MARK: - Mapping
