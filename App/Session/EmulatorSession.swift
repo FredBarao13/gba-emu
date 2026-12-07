@@ -357,6 +357,28 @@ final class EmulatorSession: ObservableObject, Identifiable {
         activeSlot.engine.setKeys(keys)
     }
 
+    // MARK: - Copy the current progress to another save
+
+    /// Whether the running game's progress can be copied over another save right now.
+    var canCopyProgress: Bool {
+        return linkMode == .none && !closed
+    }
+
+    /// Writes the running game's current progress over another save of the same game
+    /// ("" = main save). The old content of that save is backed up first.
+    func copyProgress(toProfile profile: String) throws {
+        guard canCopyProgress else {
+            throw SaveOpsError.failed("desconecte o link antes")
+        }
+        guard profile != primary.profile else {
+            throw SaveOpsError.sameSave
+        }
+        // The battery save lives in memory until it is flushed to the .sav file.
+        primary.engine.flushSave()
+        try library.replaceSave(primary.game.id, profile: profile, from: primary.saveURL)
+        showToast("Progresso copiado")
+    }
+
     // MARK: - Soft reset
 
     /// Same as the button chord: RAM is cleared, the battery save is kept.

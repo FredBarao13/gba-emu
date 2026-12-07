@@ -7,6 +7,6 @@ SWIFTC="${SWIFTC:-swiftc}"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 "$SWIFTC" -O -o "$OUT/layout_tests" \
-  App/Model/ControlsLayout.swift App/Model/LayoutRepository.swift App/Model/QuickSlots.swift App/Model/ControllerMapping.swift \
+  App/Model/ControlsLayout.swift App/Model/LayoutRepository.swift App/Model/QuickSlots.swift App/Model/ControllerMapping.swift App/Model/SaveOps.swift App/Model/AppPaths.swift \
   Tests/LayoutTests/KeyStub.swift Tests/LayoutTests/main.swift
 "$OUT/layout_tests"

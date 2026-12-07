@@ -42,6 +42,11 @@ struct MenuView: View {
                     } label: {
                         Label(linkTitle, systemImage: "link")
                     }
+                    NavigationLink {
+                        ProgressCopyView(session: session)
+                    } label: {
+                        Label("Copiar progresso para outro save", systemImage: "doc.on.doc")
+                    }
                 }
 
                 Section {

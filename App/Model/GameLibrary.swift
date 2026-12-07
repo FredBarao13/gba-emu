@@ -79,6 +79,7 @@ final class GameLibrary: ObservableObject {
         AppPaths.ensureDirectories()
         load()
         reconcile()
+        SaveOps.purgeExpired(.app)
     }
 
     // MARK: - Persistence
@@ -326,6 +327,107 @@ final class GameLibrary: ObservableObject {
         }
         games[index].profiles.removeAll { $0 == name }
         persist()
+    }
+
+    // MARK: - Replace, promote, delete (see SaveOps for the file work)
+
+    /// Replaces the save `profile` ("" = main) with the progress stored in `source` (another
+    /// save's .sav, or the running game's .sav after the caller flushed it). The old content is
+    /// backed up first; the save states of `profile` are kept, its resume point is dropped.
+    func replaceSave(_ id: UUID, profile: String, from source: URL) throws {
+        guard let game = game(withID: id) else { throw SaveOpsError.notFound }
+        let base = game.baseName(profile: profile)
+        try SaveOps.copyProgress(.app, source: source, destBase: base) { destination in
+            SaveBackups.snapshot(saveURL: destination, baseName: base, reason: "antes-de-substituir")
+        }
+        objectWillChange.send()
+    }
+
+    /// Makes the extra save `profile` the main save; the old main save becomes an extra save
+    /// called `oldMainName` (an automatic name when it is empty). Returns that name.
+    @discardableResult
+    func promote(_ id: UUID, profile: String, oldMainName: String) throws -> String {
+        guard let index = games.firstIndex(where: { $0.id == id }), !profile.isEmpty,
+              games[index].profiles.contains(profile) else { throw SaveOpsError.notFound }
+        let game = games[index]
+        let others = game.profiles.filter { $0 != profile }
+        func taken(_ name: String) -> Bool {
+            return others.contains { $0.lowercased() == name.lowercased() }
+        }
+        var newName: String
+        let trimmed = oldMainName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            newName = SaveOps.uniqueName(wanted: "", fallback: "Save anterior") { candidate in
+                if candidate.lowercased() == profile.lowercased() { return false }
+                return !taken(candidate) && !SaveOps.unitExists(.app, game.baseName(profile: candidate))
+            }
+        } else {
+            newName = AppPaths.sanitize(trimmed)
+            if taken(newName) { throw SaveOpsError.nameExists }
+            // The file system ignores upper/lower case: same name as the promoted save = same files.
+            if newName.lowercased() == profile.lowercased() { newName = profile }
+        }
+        let newBase = game.baseName(profile: newName)
+        if newName != profile && SaveOps.unitExists(.app, newBase) {
+            // Leftover files of an old save with this name: keep them in the trash.
+            try SaveOps.moveToTrash(.app, base: newBase, gameStem: game.stem, gameTitle: game.title,
+                                    profile: newName, reason: "arquivos-antigos")
+        }
+        try SaveOps.promote(.app, mainBase: game.baseName(profile: ""), secondaryBase: game.baseName(profile: profile), newBase: newBase)
+        if let position = games[index].profiles.firstIndex(of: profile) {
+            games[index].profiles[position] = newName
+        }
+        persist()
+        return newName
+    }
+
+    /// Deletes one save ("" = main). Its files go to the trash for 30 days.
+    func deleteSave(_ id: UUID, profile: String) throws {
+        guard let game = game(withID: id) else { throw SaveOpsError.notFound }
+        try SaveOps.moveToTrash(.app, base: game.baseName(profile: profile), gameStem: game.stem,
+                                gameTitle: game.title, profile: profile, reason: "apagado")
+        if !profile.isEmpty {
+            removeProfile(id, name: profile, deleteFiles: false)
+        }
+        objectWillChange.send()
+    }
+
+    /// Deletes every save of the game (the game starts from zero). All of it goes to the trash
+    /// for 30 days. Returns how many saves had something to delete.
+    @discardableResult
+    func deleteAllSaves(_ id: UUID) throws -> Int {
+        guard let game = game(withID: id) else { throw SaveOpsError.notFound }
+        var count = 0
+        for profile in [""] + game.profiles {
+            let moved = try SaveOps.moveToTrash(.app, base: game.baseName(profile: profile), gameStem: game.stem,
+                                                gameTitle: game.title, profile: profile, reason: "apagar-tudo")
+            if moved != nil { count += 1 }
+            if !profile.isEmpty {
+                removeProfile(id, name: profile, deleteFiles: false)
+            }
+        }
+        objectWillChange.send()
+        return count
+    }
+
+    /// Brings a deleted save back as an extra save (its old name, or "Principal apagado" for the
+    /// old main save; a number is added if the name is taken). Returns the name used.
+    @discardableResult
+    func restoreFromTrash(_ id: UUID, entry: TrashEntry) throws -> String {
+        guard let game = game(withID: id) else { throw SaveOpsError.notFound }
+        let name = SaveOps.uniqueName(wanted: entry.profile, fallback: "Principal apagado") { candidate in
+            let lowered = candidate.lowercased()
+            if game.profiles.contains(where: { $0.lowercased() == lowered }) { return false }
+            return !SaveOps.unitExists(.app, game.baseName(profile: candidate))
+        }
+        guard let created = addProfile(id, name: name) else { throw SaveOpsError.nameExists }
+        do {
+            try SaveOps.restore(.app, entryID: entry.id, toBase: game.baseName(profile: created))
+        } catch {
+            removeProfile(id, name: created, deleteFiles: false)
+            throw error
+        }
+        return created
     }
 
     /// Cover = the last frame of the game, saved when the player leaves.

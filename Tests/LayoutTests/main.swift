@@ -418,7 +418,6 @@ do {
     check(QuickSlots.loadSlot(mostRecent: true, fixedSlot: 2, existing: [4: at(5), 6: at(5)]) == 4, "empate: o menor slot")
 }
 
-print("\(checks) verificações, \(failures) falhas")
 // MARK: - Controller mapping
 
 do {
@@ -456,4 +455,139 @@ do {
     }
 }
 
+// MARK: - Save operations (copy, promote, trash)
+
+do {
+    let fm = FileManager.default
+    func makeDirs() -> SaveDirs {
+        let root = fm.temporaryDirectory.appendingPathComponent("saveops-\(UUID().uuidString)", isDirectory: true)
+        let d = SaveDirs(saves: root.appendingPathComponent("Saves"), states: root.appendingPathComponent("States"),
+                         backups: root.appendingPathComponent("Backups"), trash: root.appendingPathComponent("Apagados"))
+        for u in [d.saves, d.states, d.backups, d.trash] { try? fm.createDirectory(at: u, withIntermediateDirectories: true) }
+        return d
+    }
+    func write(_ text: String, _ url: URL) {
+        try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? Data(text.utf8).write(to: url)
+    }
+    func read(_ url: URL) -> String? { (try? Data(contentsOf: url)).flatMap { String(data: $0, encoding: .utf8) } }
+    /// Builds a save unit with a recognisable content.
+    func makeUnit(_ d: SaveDirs, _ base: String, tag: String) {
+        write("sav-\(tag)", d.savePath(base))
+        write("state1-\(tag)", d.statesPath(base).appendingPathComponent("slot1.ss"))
+        write("auto-\(tag)", d.statesPath(base).appendingPathComponent("auto.ss"))
+        write("sig-\(tag)", d.statesPath(base).appendingPathComponent("auto.sig"))
+        write("bk-\(tag)", d.backupsPath(base).appendingPathComponent("a.sav"))
+    }
+
+    // copyProgress
+    do {
+        let d = makeDirs()
+        makeUnit(d, "Rom", tag: "main"); makeUnit(d, "Rom - B", tag: "b")
+        var backedUp: [URL] = []
+        try SaveOps.copyProgress(d, source: d.savePath("Rom"), destBase: "Rom - B", beforeOverwrite: { backedUp.append($0) })
+        check(read(d.savePath("Rom - B")) == "sav-main", "copiar: destino recebe o conteúdo")
+        check(read(d.savePath("Rom")) == "sav-main", "copiar: origem intacta")
+        check(backedUp == [d.savePath("Rom - B")], "copiar: avisou antes de sobrescrever")
+        check(read(d.statesPath("Rom - B").appendingPathComponent("slot1.ss")) == "state1-b", "copiar: estados do destino ficam")
+        check(!SaveOps.exists(d.statesPath("Rom - B").appendingPathComponent("auto.ss")), "copiar: retomada do destino descartada")
+        check(!SaveOps.exists(d.statesPath("Rom - B").appendingPathComponent("auto.sig")), "copiar: assinatura descartada")
+        check(SaveOps.exists(d.statesPath("Rom").appendingPathComponent("auto.ss")), "copiar: retomada da origem fica")
+
+        var threw: SaveOpsError?
+        do { try SaveOps.copyProgress(d, source: d.savePath("Rom"), destBase: "Rom", beforeOverwrite: { _ in }) } catch { threw = error as? SaveOpsError }
+        check(threw == .sameSave, "copiar: mesmo save é recusado")
+        threw = nil
+        do { try SaveOps.copyProgress(d, source: d.savePath("Nada"), destBase: "Rom - B", beforeOverwrite: { _ in }) } catch { threw = error as? SaveOpsError }
+        check(threw == .emptySource, "copiar: origem inexistente é recusada")
+        write("", d.savePath("Vazio"))
+        threw = nil
+        do { try SaveOps.copyProgress(d, source: d.savePath("Vazio"), destBase: "Rom - B", beforeOverwrite: { _ in }) } catch { threw = error as? SaveOpsError }
+        check(threw == .emptySource && read(d.savePath("Rom - B")) == "sav-main", "copiar: origem vazia não apaga o destino")
+        // destination without a .sav yet: no backup callback
+        var called = false
+        try SaveOps.copyProgress(d, source: d.savePath("Rom"), destBase: "Rom - Novo", beforeOverwrite: { _ in called = true })
+        check(!called && read(d.savePath("Rom - Novo")) == "sav-main", "copiar para destino novo")
+    } catch { check(false, "copyProgress lançou: \(error)") }
+
+    // promote
+    do {
+        let d = makeDirs()
+        makeUnit(d, "Rom", tag: "main"); makeUnit(d, "Rom - B", tag: "b")
+        try SaveOps.promote(d, mainBase: "Rom", secondaryBase: "Rom - B", newBase: "Rom - Antigo")
+        check(read(d.savePath("Rom")) == "sav-b", "promover: B virou principal")
+        check(read(d.savePath("Rom - Antigo")) == "sav-main", "promover: principal virou Antigo")
+        check(read(d.statesPath("Rom").appendingPathComponent("slot1.ss")) == "state1-b", "promover: estados acompanham")
+        check(read(d.statesPath("Rom - Antigo").appendingPathComponent("slot1.ss")) == "state1-main", "promover: estados do antigo acompanham")
+        check(read(d.backupsPath("Rom").appendingPathComponent("a.sav")) == "bk-b", "promover: backups acompanham")
+        check(read(d.backupsPath("Rom - Antigo").appendingPathComponent("a.sav")) == "bk-main", "promover: backups do antigo acompanham")
+        check(!SaveOps.unitExists(d, "Rom - B"), "promover: o nome B some")
+        check(!SaveOps.unitExists(d, "Rom - __troca__"), "promover: nada temporário sobra")
+    } catch { check(false, "promote lançou: \(error)") }
+
+    do { // same name for the old main as the promoted one's name
+        let d = makeDirs()
+        makeUnit(d, "Rom", tag: "main"); makeUnit(d, "Rom - B", tag: "b")
+        try SaveOps.promote(d, mainBase: "Rom", secondaryBase: "Rom - B", newBase: "Rom - B")
+        check(read(d.savePath("Rom")) == "sav-b" && read(d.savePath("Rom - B")) == "sav-main", "promover: troca com o mesmo nome")
+    } catch { check(false, "promote (mesmo nome) lançou: \(error)") }
+
+    do { // main has no files at all
+        let d = makeDirs()
+        makeUnit(d, "Rom - B", tag: "b")
+        try SaveOps.promote(d, mainBase: "Rom", secondaryBase: "Rom - B", newBase: "Rom - Antigo")
+        check(read(d.savePath("Rom")) == "sav-b" && !SaveOps.unitExists(d, "Rom - Antigo"), "promover: principal vazio")
+    } catch { check(false, "promote (principal vazio) lançou: \(error)") }
+
+    do { // a stale unit under the new name blocks the swap and changes nothing
+        let d = makeDirs()
+        makeUnit(d, "Rom", tag: "main"); makeUnit(d, "Rom - B", tag: "b"); makeUnit(d, "Rom - Velho", tag: "velho")
+        var threw: SaveOpsError?
+        do { try SaveOps.promote(d, mainBase: "Rom", secondaryBase: "Rom - B", newBase: "Rom - Velho") } catch { threw = error as? SaveOpsError }
+        check(threw == .destinationBusy, "promover: nome ocupado é recusado")
+        check(read(d.savePath("Rom")) == "sav-main" && read(d.savePath("Rom - B")) == "sav-b" && read(d.savePath("Rom - Velho")) == "sav-velho", "promover: recusa não mexe em nada")
+    }
+
+    // trash
+    do {
+        let d = makeDirs()
+        makeUnit(d, "Rom - B", tag: "b")
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        let id = try SaveOps.moveToTrash(d, base: "Rom - B", gameStem: "Rom", gameTitle: "Meu Jogo", profile: "B", reason: "apagar", now: t0)
+        check(id != nil, "lixeira: criou entrada")
+        check(!SaveOps.unitExists(d, "Rom - B"), "lixeira: originais saíram")
+        let entries = SaveOps.trashEntries(d, gameStem: "Rom")
+        check(entries.count == 1 && entries[0].profile == "B" && entries[0].gameTitle == "Meu Jogo" && entries[0].hasSave && entries[0].stateCount == 1 && entries[0].deletedAt == t0 && entries[0].bytes > 0, "lixeira: entrada descreve o save")
+        check(SaveOps.trashEntries(d, gameStem: "Outro").isEmpty, "lixeira: filtro por jogo")
+        let nothing = try SaveOps.moveToTrash(d, base: "Rom - Nada", gameStem: "Rom", gameTitle: "Meu Jogo", profile: "Nada", reason: "x")
+        check(nothing == nil, "lixeira: save vazio não vira entrada")
+
+        // restore into a busy name is refused, into a free one works
+        makeUnit(d, "Rom - Ocupado", tag: "o")
+        var threw: SaveOpsError?
+        do { try SaveOps.restore(d, entryID: entries[0].id, toBase: "Rom - Ocupado") } catch { threw = error as? SaveOpsError }
+        check(threw == .destinationBusy && SaveOps.trashEntries(d).count == 1, "restaurar: nome ocupado recusado, lixeira intacta")
+        try SaveOps.restore(d, entryID: entries[0].id, toBase: "Rom - Volta")
+        check(read(d.savePath("Rom - Volta")) == "sav-b" && read(d.statesPath("Rom - Volta").appendingPathComponent("slot1.ss")) == "state1-b" && read(d.backupsPath("Rom - Volta").appendingPathComponent("a.sav")) == "bk-b", "restaurar: tudo volta")
+        check(SaveOps.trashEntries(d).isEmpty, "restaurar: entrada some da lixeira")
+
+        // purge
+        makeUnit(d, "Rom - Velho", tag: "v"); makeUnit(d, "Rom - Novo", tag: "n")
+        _ = try SaveOps.moveToTrash(d, base: "Rom - Velho", gameStem: "Rom", gameTitle: "J", profile: "Velho", reason: "x", now: t0)
+        _ = try SaveOps.moveToTrash(d, base: "Rom - Novo", gameStem: "Rom", gameTitle: "J", profile: "Novo", reason: "x", now: t0.addingTimeInterval(20 * 86_400))
+        let removed = SaveOps.purgeExpired(d, now: t0.addingTimeInterval(31 * 86_400))
+        let left = SaveOps.trashEntries(d)
+        check(removed == 1 && left.count == 1 && left[0].profile == "Novo", "limpeza: só o que passou de 30 dias")
+        SaveOps.deleteEntry(d, entryID: left[0].id)
+        check(SaveOps.trashEntries(d).isEmpty, "apagar entrada da lixeira")
+    } catch { check(false, "lixeira lançou: \(error)") }
+
+    // names
+    check(SaveOps.uniqueName(wanted: "  ", fallback: "Save anterior", isFree: { _ in true }) == "Save anterior", "nome automático quando vazio")
+    check(SaveOps.uniqueName(wanted: "", fallback: "Save anterior", isFree: { $0 != "Save anterior" }) == "Save anterior 2", "nome automático único")
+    check(SaveOps.uniqueName(wanted: "", fallback: "Save anterior", isFree: { !["Save anterior", "Save anterior 2"].contains($0) }) == "Save anterior 3", "nome automático 3")
+    check(SaveOps.uniqueName(wanted: "Meu/Save", fallback: "x", isFree: { _ in true }) == "Meu-Save", "nome é higienizado")
+}
+
+print("\(checks) verificações, \(failures) falhas")
 exit(failures == 0 ? 0 : 1)

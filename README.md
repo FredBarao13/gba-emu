@@ -49,6 +49,13 @@ Não precisa de Mac nem de conta de desenvolvedor paga. O app expira a cada 7 di
   (gravação a cada 20 s, ao ir para segundo plano e ao sair).
 - Ao reabrir, o jogo **continua exatamente de onde você parou** (ponto de retomada automático, que nunca desfaz um save feito dentro do jogo).
 - **Saves extras** (perfis) para o mesmo jogo, **exportar e importar `.sav`** e **backups automáticos** (até 10).
+- **Substituir um save por outro** (Tela inicial > Saves > "Substituir com outro save…"): qualquer save pode receber o progresso de qualquer outro, inclusive o principal.
+  O conteúdo antigo vai antes para os backups automáticos e os save states do save substituído ficam como estavam.
+- **Copiar o progresso de agora para outro save** (dentro do jogo: Menu > "Copiar progresso para outro save").
+- **Tornar um save extra o principal** ("Tornar este o save principal"): o principal atual vira um save extra com o nome que você escolher
+  (vazio = "Save anterior"). Nada é copiado nem apagado: os save states e os backups acompanham cada save. Se algo falhar no meio, tudo volta ao lugar.
+- **Apagar todos os saves de um jogo** (começar do zero), com confirmação digitando APAGAR.
+- **Apagados recentemente**: todo save apagado (um ou todos) fica **30 dias** na pasta `Apagados` e pode ser restaurado (volta como save extra) ou apagado de vez.
 
 **Save states**
 - **10 slots** por save, cada um com miniatura e data. Carregar um estado restaura também o save do jogo daquele momento
@@ -83,7 +90,7 @@ Não precisa de Mac nem de conta de desenvolvedor paga. O app expira a cada 7 di
 |---|---|
 | Núcleo mGBA + ponte C (`Bridge/`) | Compilado e testado no Linux (`scripts/test_linux.sh`, inclusive com ASAN/UBSAN): execução, teclas, vídeo, pausa, velocidade, save states, cheats, link local, troca de jogador 1/2, link por rede, soft reset, persistência dos saves. |
 | Swift sem tela (`App/Model`, `App/Engine`, `App/Session`) | Typecheck no Linux com o compilador Swift e, depois, compilado no SDK real do iOS. |
-| Lógica dos botões e layouts (`ControlsLayout.swift`, `LayoutRepository.swift`, `QuickSlots.swift`) | Testada no Linux com `scripts/test_layout_linux.sh` (posições, limites da tela, sem sobreposição, arquivos de layout, slots do save rápido). |
+| Lógica dos botões, layouts, mapeamento do controle e operações de save (`ControlsLayout.swift`, `LayoutRepository.swift`, `QuickSlots.swift`, `ControllerMapping.swift`, `SaveOps.swift`) | Testada no Linux com `scripts/test_layout_linux.sh` (posições, limites da tela, sem sobreposição, arquivos de layout, slots do save rápido, mapeamento, copiar/trocar/apagar/restaurar saves). |
 | Telas (`App/UI`) | Compiladas e linkadas com Xcode 16.4 / SDK iOS 18.5 no Mac da nuvem do GitHub (`.github/workflows/build-ios.yml`). |
 | No iPhone | **Funcionando no iPhone do autor**, incluindo a **troca de Pokémon entre dois saves do mesmo jogo**. O **link por Bluetooth/Wi-Fi entre dois aparelhos** ainda **não foi testado em dois aparelhos reais**. |
 
@@ -107,6 +114,7 @@ Bluetooth e Wi-Fi ligados (permita a rede local na primeira vez).
 - Durante o link entre aparelhos, o jogo não pode ser pausado nem acelerado. Salvar e carregar rápido também não funcionam durante o link.
 - Os botões do editor não podem se sobrepor: se não houver espaço livre para adicionar um botão, diminua ou remova algum outro.
 - Save states ficam desativados enquanto há link ativo. Cheats valem só para o jogo 1.
+- Copiar o progresso de dentro do jogo para outro save não funciona durante o link. Copiar um save duplica o mesmo treinador (nome e número).
 - ROMs compactadas (`.zip`) não são aceitas: importe o `.gba`.
 - Sensores de cartucho (luz solar do Boktai, giroscópio do WarioWare Twisted, tilt) não são suportados.
 - Um Apple ID gratuito expira o app em **7 dias** (regra da Apple). O SideStore renova, mas depende de um servidor de login da Apple, que já falhou
@@ -131,7 +139,7 @@ scripts/test_linux.sh            # todos os grupos
 scripts/test_linux.sh swap       # um grupo (basic speed states cheats local swap resume net bye reset saves)
 scripts/test_linux.sh "" --asan  # todos, com AddressSanitizer + UBSan
 ```
-Testar a lógica dos layouts de botões (precisa só do compilador Swift, `swiftc`): `scripts/test_layout_linux.sh`.
+Testar a lógica dos layouts, do mapeamento do controle e das operações de save (precisa só do compilador Swift, `swiftc`): `scripts/test_layout_linux.sh`.
 
 O script baixa o mGBA na versão fixada em `scripts/mgba_version.sh`, compila o núcleo e a ponte e roda tudo com uma ROM sintética gerada na hora.
 Nenhuma ROM comercial é usada.
