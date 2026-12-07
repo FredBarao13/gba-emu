@@ -589,5 +589,80 @@ do {
     check(SaveOps.uniqueName(wanted: "Meu/Save", fallback: "x", isFree: { _ in true }) == "Meu-Save", "nome é higienizado")
 }
 
+// MARK: - Library search / sort / favorites and cover crop
+
+do {
+    func row(_ title: String, played: Double? = nil, added: Double = 0, size: Int64 = 0, fav: Bool = false, extra: [String] = []) -> LibraryRow {
+        return LibraryRow(id: UUID(), title: title, extraSearchText: extra, lastPlayed: played.map { Date(timeIntervalSince1970: $0) },
+                          addedAt: Date(timeIntervalSince1970: added), byteSize: size, isFavorite: fav)
+    }
+    func titles(_ rows: [LibraryRow], _ ids: [UUID]) -> [String] {
+        return ids.compactMap { id in rows.first { $0.id == id }?.title }
+    }
+    let rows = [
+        row("Pokémon FireRed", played: 100, added: 1, size: 16_000_000, fav: true, extra: ["Pokemon FireRed Version", "BPRE"]),
+        row("Zelda Minish Cap", played: 300, added: 3, size: 16_000_000, extra: ["The Legend of Zelda: The Minish Cap", "BZMP"]),
+        row("advance wars", played: nil, added: 2, size: 8_000_000),
+        row("Pokémon Emerald", played: 200, added: 4, size: 16_000_000, fav: true, extra: ["BPEE"]),
+        row("Metroid 10", played: nil, added: 5, size: 4_000_000),
+        row("Metroid 2", played: nil, added: 6, size: 4_000_000),
+    ]
+    func run(_ sort: LibrarySort, first: Bool = false, only: Bool = false, search: String = "") -> [String] {
+        return titles(rows, LibraryQuery.apply(rows, search: search, sort: sort, favoritesFirst: first, favoritesOnly: only))
+    }
+
+    check(run(.lastPlayed) == ["Zelda Minish Cap", "Pokémon Emerald", "Pokémon FireRed", "advance wars", "Metroid 2", "Metroid 10"], "ordem: último jogado, nunca jogados por nome")
+    check(run(.titleAscending) == ["advance wars", "Metroid 2", "Metroid 10", "Pokémon Emerald", "Pokémon FireRed", "Zelda Minish Cap"], "ordem A–Z (sem diferenciar maiúscula, números em ordem)")
+    check(run(.titleDescending) == ["Zelda Minish Cap", "Pokémon FireRed", "Pokémon Emerald", "Metroid 10", "Metroid 2", "advance wars"], "ordem Z–A")
+    check(run(.recentlyAdded).first == "Metroid 2" && run(.recentlyAdded).last == "Pokémon FireRed", "ordem: adicionados recentemente")
+    check(run(.sizeDescending).last == "Metroid 10" && run(.sizeDescending).first == "Pokémon Emerald", "ordem: maior primeiro (empate por nome)")
+    check(run(.sizeAscending).first == "Metroid 2" && run(.sizeAscending).last == "Zelda Minish Cap", "ordem: menor primeiro")
+    check(run(.titleAscending, first: true).prefix(2) == ["Pokémon Emerald", "Pokémon FireRed"], "favoritos primeiro")
+    check(run(.titleAscending, first: true).dropFirst(2).first == "advance wars", "depois dos favoritos, o resto na ordem escolhida")
+    check(run(.titleAscending, only: true) == ["Pokémon Emerald", "Pokémon FireRed"], "só favoritos")
+    check(run(.titleAscending, search: "pokemon") == ["Pokémon Emerald", "Pokémon FireRed"], "busca sem acento e sem maiúscula")
+    check(run(.titleAscending, search: "POKÉMON fire") == ["Pokémon FireRed"], "busca com várias palavras")
+    check(run(.titleAscending, search: "legend zelda") == ["Zelda Minish Cap"], "busca no nome conhecido do jogo")
+    check(run(.titleAscending, search: "bpee") == ["Pokémon Emerald"], "busca pelo código do cartucho")
+    check(run(.titleAscending, search: "   ").count == 6, "busca só com espaços mostra tudo")
+    check(run(.titleAscending, search: "xyz").isEmpty, "busca sem resultado")
+    check(run(.titleAscending, only: true, search: "pokemon").count == 2 && run(.titleAscending, only: true, search: "zelda").isEmpty, "busca junto com só favoritos")
+    let dup = [row("Jogo", added: 2), row("Jogo", added: 1)]
+    let order1 = LibraryQuery.apply(dup, search: "", sort: .titleAscending, favoritesFirst: false, favoritesOnly: false)
+    let order2 = LibraryQuery.apply(dup.reversed(), search: "", sort: .titleAscending, favoritesFirst: false, favoritesOnly: false)
+    check(order1 == order2, "mesmo nome: ordem estável")
+
+    // Cover crop
+    let w = 300.0, h = 200.0
+    check(CoverCrop.windowSize(width: 300) == (300, 200), "janela 3:2")
+    check(abs(CoverCrop.baseScale(imageWidth: 3000, imageHeight: 2000, windowWidth: w, windowHeight: h) - 0.1) < 1e-9, "base: foto 3:2")
+    check(abs(CoverCrop.baseScale(imageWidth: 1000, imageHeight: 2000, windowWidth: w, windowHeight: h) - 0.3) < 1e-9, "base: foto em pé cobre a largura")
+    check(abs(CoverCrop.baseScale(imageWidth: 4000, imageHeight: 1000, windowWidth: w, windowHeight: h) - 0.2) < 1e-9, "base: foto larga cobre a altura")
+    check(CoverCrop.clampZoom(0.2) == 1 && CoverCrop.clampZoom(99) == CoverCrop.maxZoom, "zoom limitado")
+    let c0 = CoverCrop.clampOffset((50, 50), imageWidth: 3000, imageHeight: 2000, windowWidth: w, windowHeight: h, zoom: 1)
+    check(c0.x == 0 && c0.y == 0, "foto 3:2 sem zoom não anda")
+    let c1 = CoverCrop.clampOffset((500, -500), imageWidth: 1000, imageHeight: 2000, windowWidth: w, windowHeight: h, zoom: 1)
+    check(c1.x == 0 && abs(c1.y + 200) < 1e-9, "foto em pé só anda na vertical, até a borda")
+    let c2 = CoverCrop.clampOffset((500, 500), imageWidth: 3000, imageHeight: 2000, windowWidth: w, windowHeight: h, zoom: 2)
+    check(abs(c2.x - 150) < 1e-9 && abs(c2.y - 100) < 1e-9, "com zoom 2 anda até metade da sobra")
+    let r0 = CoverCrop.drawRect(imageWidth: 3000, imageHeight: 2000, windowWidth: w, windowHeight: h, zoom: 1, offset: (0, 0))
+    check(abs(r0.x) < 1e-9 && abs(r0.y) < 1e-9 && abs(r0.width - 720) < 1e-9 && abs(r0.height - 480) < 1e-9, "desenho: foto 3:2 preenche a capa")
+    let r1 = CoverCrop.drawRect(imageWidth: 1000, imageHeight: 2000, windowWidth: w, windowHeight: h, zoom: 1, offset: (0, 0))
+    check(abs(r1.width - 720) < 1e-9 && abs(r1.height - 1440) < 1e-9 && abs(r1.y + 480) < 1e-9, "desenho: foto em pé, centro da foto no centro")
+    // Whatever the offset, the picture always covers the whole 720x480 output.
+    var covers = true
+    for zoom in [1.0, 1.7, 3.0, 5.0, 9.0] {
+        for dx in [-1000.0, -10.0, 0, 10, 1000] {
+            for dy in [-1000.0, -10.0, 0, 10, 1000] {
+                for size in [(3000.0, 2000.0), (1000.0, 2000.0), (4000.0, 1000.0), (640.0, 480.0)] {
+                    let r = CoverCrop.drawRect(imageWidth: size.0, imageHeight: size.1, windowWidth: w, windowHeight: h, zoom: zoom, offset: (dx, dy))
+                    if r.x > 1e-6 || r.y > 1e-6 || r.x + r.width < 720 - 1e-6 || r.y + r.height < 480 - 1e-6 { covers = false }
+                }
+            }
+        }
+    }
+    check(covers, "a foto sempre cobre a capa inteira, sem faixa vazia")
+}
+
 print("\(checks) verificações, \(failures) falhas")
 exit(failures == 0 ? 0 : 1)

@@ -30,6 +30,9 @@ struct GameEntry: Codable, Identifiable, Hashable {
 
     var coverURL: URL { return AppPaths.covers.appendingPathComponent(stem + ".png") }
 
+    /// A picture chosen by the player; it wins over the automatic cover (last frame of the game).
+    var customCoverURL: URL { return AppPaths.covers.appendingPathComponent(stem + ".custom.jpg") }
+
     var subtitle: String {
         if let known = ROMHeader(title: headerTitle, code: code, hasFixedByte: true).knownName {
             return known
@@ -71,6 +74,8 @@ enum LibraryError: LocalizedError {
 /// on the home screen no matter how the app is closed.
 final class GameLibrary: ObservableObject {
     @Published private(set) var games: [GameEntry] = []
+    /// Goes up whenever a cover picture changes, so the home screen redraws the pictures.
+    @Published private(set) var coverRevision = 0
 
     private let fm = FileManager.default
     static let romExtensions: Set<String> = ["gba", "agb", "bin", "rom"]
@@ -260,6 +265,7 @@ final class GameLibrary: ObservableObject {
         guard let game = games.first(where: { $0.id == id }) else { return }
         try? fm.removeItem(at: game.romURL)
         try? fm.removeItem(at: game.coverURL)
+        try? fm.removeItem(at: game.customCoverURL)
         if deleteSaves {
             for profile in [""] + game.profiles {
                 let base = game.baseName(profile: profile)
@@ -433,6 +439,26 @@ final class GameLibrary: ObservableObject {
     /// Cover = the last frame of the game, saved when the player leaves.
     func saveCover(_ pngData: Data, for game: GameEntry) {
         try? pngData.write(to: game.coverURL, options: .atomic)
-        objectWillChange.send()
+        coverRevision += 1
+    }
+
+    /// A cover picked from the photo library (already cropped to 3:2, JPEG).
+    func setCustomCover(_ jpegData: Data, for game: GameEntry) throws {
+        do {
+            try jpegData.write(to: game.customCoverURL, options: .atomic)
+        } catch {
+            throw LibraryError.copyFailed(error.localizedDescription)
+        }
+        coverRevision += 1
+    }
+
+    /// Back to the automatic cover (last frame of the game).
+    func removeCustomCover(for game: GameEntry) {
+        try? fm.removeItem(at: game.customCoverURL)
+        coverRevision += 1
+    }
+
+    func hasCustomCover(_ game: GameEntry) -> Bool {
+        return fm.fileExists(atPath: game.customCoverURL.path)
     }
 }

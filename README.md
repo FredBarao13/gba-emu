@@ -42,7 +42,12 @@ Não precisa de Mac nem de conta de desenvolvedor paga. O app expira a cada 7 di
 **Biblioteca**
 - Os jogos importados **ficam na tela inicial** até você removê-los (a lista é reconstruída a partir da pasta de ROMs).
 - Importar pelo botão **+**, copiando para *Arquivos > No meu iPhone > GBA Emu > ROMs*, ou por *Compartilhar*.
-- Menu ao segurar o dedo num jogo: jogar, jogar com outro save, saves e backups, renomear, remover.
+- Menu ao segurar o dedo num jogo: jogar, favoritar, jogar com outro save, saves e backups, renomear, escolher a capa, remover.
+- **Pesquisa** pelo nome (ignora maiúsculas e acentos; também acha pelo nome oficial do jogo e pelo código do cartucho). Puxe a lista para baixo para ver a barra.
+- **Favoritos**: estrela no menu do jogo; os favoritos ganham uma estrela na capa. O botão de estrela no topo mostra só os favoritos.
+  O favorito vale para a ROM, então continua se você remover e importar o mesmo jogo de novo.
+- **Ordenar** (botão de setas no topo): último jogado, nome A–Z, nome Z–A, adicionado recentemente, tamanho (maior ou menor primeiro), e a opção "Favoritos primeiro". O app lembra a escolha.
+- **Capa da galeria**: "Escolher capa da galeria…" abre as suas fotos; você arrasta e dá zoom para enquadrar (moldura 3:2) e a capa é salva em 720×480. "Usar a capa automática" volta à última imagem do jogo.
 
 **Saves que não se perdem**
 - O save do jogo é gravado em arquivo e sobrevive ao app ser fechado à força ou ao iPhone ser interrompido
@@ -90,7 +95,7 @@ Não precisa de Mac nem de conta de desenvolvedor paga. O app expira a cada 7 di
 |---|---|
 | Núcleo mGBA + ponte C (`Bridge/`) | Compilado e testado no Linux (`scripts/test_linux.sh`, inclusive com ASAN/UBSAN): execução, teclas, vídeo, pausa, velocidade, save states, cheats, link local, troca de jogador 1/2, link por rede, soft reset, persistência dos saves. |
 | Swift sem tela (`App/Model`, `App/Engine`, `App/Session`) | Typecheck no Linux com o compilador Swift e, depois, compilado no SDK real do iOS. |
-| Lógica dos botões, layouts, mapeamento do controle e operações de save (`ControlsLayout.swift`, `LayoutRepository.swift`, `QuickSlots.swift`, `ControllerMapping.swift`, `SaveOps.swift`) | Testada no Linux com `scripts/test_layout_linux.sh` (posições, limites da tela, sem sobreposição, arquivos de layout, slots do save rápido, mapeamento, copiar/trocar/apagar/restaurar saves). |
+| Lógica dos botões, layouts, mapeamento do controle e operações de save (`ControlsLayout.swift`, `LayoutRepository.swift`, `QuickSlots.swift`, `ControllerMapping.swift`, `SaveOps.swift`, `LibraryQuery.swift`) | Testada no Linux com `scripts/test_layout_linux.sh` (posições, limites da tela, sem sobreposição, arquivos de layout, slots do save rápido, mapeamento, copiar/trocar/apagar/restaurar saves, pesquisa/ordem/favoritos e a conta do recorte da capa). |
 | Telas (`App/UI`) | Compiladas e linkadas com Xcode 16.4 / SDK iOS 18.5 no Mac da nuvem do GitHub (`.github/workflows/build-ios.yml`). |
 | No iPhone | **Funcionando no iPhone do autor**, incluindo a **troca de Pokémon entre dois saves do mesmo jogo**. O **link por Bluetooth/Wi-Fi entre dois aparelhos** ainda **não foi testado em dois aparelhos reais**. |
 

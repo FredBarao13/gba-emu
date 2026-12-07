@@ -118,6 +118,25 @@ final class SettingsStore: ObservableObject {
     /// Hide the on-screen buttons while a usable controller is connected.
     @Published var hideTouchWhenController: Bool { didSet { defaults.set(hideTouchWhenController, forKey: "hideTouchWhenController") } }
 
+    // Home screen
+    @Published var librarySort: LibrarySort { didSet { defaults.set(librarySort.rawValue, forKey: "librarySort") } }
+    @Published var libraryFavoritesFirst: Bool { didSet { defaults.set(libraryFavoritesFirst, forKey: "libraryFavoritesFirst") } }
+    @Published var libraryFavoritesOnly: Bool { didSet { defaults.set(libraryFavoritesOnly, forKey: "libraryFavoritesOnly") } }
+    /// Games marked with a star, by ROM file name without extension (so it survives a re-import).
+    @Published private(set) var favoriteGames: Set<String> { didSet { defaults.set(Array(favoriteGames).sorted(), forKey: "favoriteGames") } }
+
+    func isFavorite(_ stem: String) -> Bool {
+        return favoriteGames.contains(stem)
+    }
+
+    func setFavorite(_ stem: String, _ value: Bool) {
+        if value {
+            favoriteGames.insert(stem)
+        } else {
+            favoriteGames.remove(stem)
+        }
+    }
+
     static let speedPresets: [Double] = [1.5, 2, 3, 4, 6, 8, 12, 16]
 
     init() {
@@ -148,6 +167,9 @@ final class SettingsStore: ObservableObject {
             "respectSilentSwitch": false,
             "swapControllerAB": false,
             "hideTouchWhenController": true,
+            "librarySort": LibrarySort.lastPlayed.rawValue,
+            "libraryFavoritesFirst": true,
+            "libraryFavoritesOnly": false,
         ])
         ffSpeed = min(32, max(1.1, d.double(forKey: "ffSpeed")))
         ffUnlimited = d.bool(forKey: "ffUnlimited")
@@ -174,6 +196,10 @@ final class SettingsStore: ObservableObject {
         respectSilentSwitch = d.bool(forKey: "respectSilentSwitch")
         swapControllerAB = d.bool(forKey: "swapControllerAB")
         hideTouchWhenController = d.bool(forKey: "hideTouchWhenController")
+        librarySort = LibrarySort(rawValue: d.string(forKey: "librarySort") ?? "") ?? .lastPlayed
+        libraryFavoritesFirst = d.bool(forKey: "libraryFavoritesFirst")
+        libraryFavoritesOnly = d.bool(forKey: "libraryFavoritesOnly")
+        favoriteGames = Set(d.stringArray(forKey: "favoriteGames") ?? [])
     }
 
     /// How long the soft-reset combination must stay down, in milliseconds (0 = reset at once).

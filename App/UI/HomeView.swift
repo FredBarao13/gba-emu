@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -17,6 +18,18 @@ struct HomeView: View {
     @State private var removing: GameEntry?
     @State private var managingSaves: GameEntry?
     @State private var showSettings = false
+    @State private var search = ""
+    @State private var coverTarget: GameEntry?
+    @State private var showCoverPicker = false
+    @State private var coverPick: PhotosPickerItem?
+    @State private var cropRequest: CropRequest?
+
+    /// A picture picked from the photo library, waiting to be cropped into a cover.
+    private struct CropRequest: Identifiable {
+        let id = UUID()
+        let game: GameEntry
+        let image: UIImage
+    }
 
     private let columns = [GridItem(.adaptive(minimum: 150, maximum: 230), spacing: 16)]
 
@@ -26,7 +39,8 @@ struct HomeView: View {
                 if library.games.isEmpty {
                     emptyState
                 } else {
-                    grid
+                    libraryContent
+                        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Buscar jogo")
                 }
                 if importing {
                     ZStack {
@@ -47,7 +61,27 @@ struct HomeView: View {
                     }
                     .accessibilityLabel("Ajustes")
                 }
-                ToolbarItem(placement: .navigationBarTrailing) {
+                ToolbarItemGroup(placement: .navigationBarTrailing) {
+                    if !library.games.isEmpty {
+                        Button {
+                            settings.libraryFavoritesOnly.toggle()
+                        } label: {
+                            Image(systemName: settings.libraryFavoritesOnly ? "star.fill" : "star")
+                                .foregroundColor(settings.libraryFavoritesOnly ? .yellow : .accentColor)
+                        }
+                        .accessibilityLabel(settings.libraryFavoritesOnly ? "Mostrar todos os jogos" : "Mostrar só os favoritos")
+                        Menu {
+                            Picker("Ordenar por", selection: $settings.librarySort) {
+                                ForEach(LibrarySort.allCases) { sort in
+                                    Text(sort.label).tag(sort)
+                                }
+                            }
+                            Toggle("Favoritos primeiro", isOn: $settings.libraryFavoritesFirst)
+                        } label: {
+                            Image(systemName: "arrow.up.arrow.down")
+                        }
+                        .accessibilityLabel("Ordenar")
+                    }
                     Button {
                         showImporter = true
                     } label: {
@@ -88,6 +122,33 @@ struct HomeView: View {
         .sheet(item: $renaming) { game in
             renameSheet(game)
         }
+        .photosPicker(isPresented: $showCoverPicker, selection: $coverPick, matching: .images)
+        .onChange(of: coverPick) { item in
+            guard let item = item, let game = coverTarget else { return }
+            coverPick = nil
+            Task {
+                let data = try? await item.loadTransferable(type: Data.self)
+                await MainActor.run {
+                    if let data = data, let image = CoverCropView.prepare(data) {
+                        cropRequest = CropRequest(game: game, image: image)
+                    } else {
+                        alertMessage = "Não foi possível abrir essa imagem. Tente outra."
+                    }
+                }
+            }
+        }
+        .sheet(item: $cropRequest) { request in
+            CoverCropView(original: request.image, gameTitle: request.game.title, onFinish: { data in
+                if let data = data {
+                    do {
+                        try library.setCustomCover(data, for: request.game)
+                    } catch {
+                        alertMessage = error.localizedDescription
+                    }
+                }
+                cropRequest = nil
+            })
+        }
         .confirmationDialog("Remover o jogo?", isPresented: removeFlag, titleVisibility: .visible, presenting: removing) { game in
             Button("Remover e manter os saves") {
                 library.remove(game.id, deleteSaves: false)
@@ -117,11 +178,41 @@ struct HomeView: View {
 
     // MARK: - Content
 
-    private var grid: some View {
+    /// The games to show: search, favorites filter and sort order applied.
+    private var visibleGames: [GameEntry] {
+        let sort = settings.librarySort
+        let rows = library.games.map { game -> LibraryRow in
+            var size: Int64 = 0
+            if sort.needsSize {
+                size = ((try? FileManager.default.attributesOfItem(atPath: game.romURL.path))?[.size] as? NSNumber)?.int64Value ?? 0
+            }
+            return LibraryRow(id: game.id, title: game.title,
+                              extraSearchText: [game.subtitle, game.stem, game.headerTitle, game.code],
+                              lastPlayed: game.lastPlayed, addedAt: game.addedAt, byteSize: size,
+                              isFavorite: settings.isFavorite(game.stem))
+        }
+        let ids = LibraryQuery.apply(rows, search: search, sort: sort,
+                                     favoritesFirst: settings.libraryFavoritesFirst,
+                                     favoritesOnly: settings.libraryFavoritesOnly)
+        let byID = Dictionary(library.games.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return ids.compactMap { byID[$0] }
+    }
+
+    @ViewBuilder
+    private var libraryContent: some View {
+        let games = visibleGames
+        if games.isEmpty {
+            noResults
+        } else {
+            grid(games)
+        }
+    }
+
+    private func grid(_ games: [GameEntry]) -> some View {
         ScrollView {
             LazyVGrid(columns: columns, spacing: 18) {
-                ForEach(library.games) { game in
-                    GameCell(game: game)
+                ForEach(games) { game in
+                    GameCell(game: game, isFavorite: settings.isFavorite(game.stem), coverRevision: library.coverRevision)
                         .contentShape(Rectangle())
                         .onTapGesture {
                             open(game)
@@ -133,6 +224,31 @@ struct HomeView: View {
             }
             .padding(16)
         }
+    }
+
+    private var noResults: some View {
+        VStack(spacing: 12) {
+            Image(systemName: settings.libraryFavoritesOnly && search.isEmpty ? "star" : "magnifyingglass")
+                .font(.system(size: 44))
+                .foregroundStyle(.secondary)
+            Text(settings.libraryFavoritesOnly && search.isEmpty ? "Nenhum favorito ainda" : "Nenhum jogo encontrado")
+                .font(.title3.weight(.semibold))
+            Text(settings.libraryFavoritesOnly && search.isEmpty
+                 ? "Segure o dedo num jogo e escolha \"Favoritar\"."
+                 : "Nenhum jogo combina com a busca e os filtros atuais.")
+                .font(.subheadline)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 32)
+            if settings.libraryFavoritesOnly || !search.isEmpty {
+                Button("Mostrar todos os jogos") {
+                    search = ""
+                    settings.libraryFavoritesOnly = false
+                }
+                .buttonStyle(.bordered)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var emptyState: some View {
@@ -164,6 +280,12 @@ struct HomeView: View {
         } label: {
             Label("Jogar", systemImage: "play.fill")
         }
+        Button {
+            settings.setFavorite(game.stem, !settings.isFavorite(game.stem))
+        } label: {
+            Label(settings.isFavorite(game.stem) ? "Remover dos favoritos" : "Favoritar",
+                  systemImage: settings.isFavorite(game.stem) ? "star.slash" : "star")
+        }
         if !game.profiles.isEmpty {
             Menu {
                 ForEach(game.profiles, id: \.self) { profile in
@@ -192,6 +314,19 @@ struct HomeView: View {
             renaming = game
         } label: {
             Label("Renomear", systemImage: "pencil")
+        }
+        Button {
+            coverTarget = game
+            showCoverPicker = true
+        } label: {
+            Label("Escolher capa da galeria…", systemImage: "photo")
+        }
+        if library.hasCustomCover(game) {
+            Button {
+                library.removeCustomCover(for: game)
+            } label: {
+                Label("Usar a capa automática", systemImage: "arrow.uturn.backward")
+            }
         }
         Button(role: .destructive) {
             removing = game
@@ -275,9 +410,13 @@ struct HomeView: View {
     }
 }
 
-/// One game on the home screen: the last picture of the game (or a placeholder) and its name.
+/// One game on the home screen: its cover (picked picture, else the last picture of the game,
+/// else a placeholder), a star if it is a favorite, and its name.
 private struct GameCell: View {
     let game: GameEntry
+    let isFavorite: Bool
+    /// Not used for drawing; it changes when a cover file changes so the cell is redrawn.
+    let coverRevision: Int
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -285,6 +424,16 @@ private struct GameCell: View {
                 .aspectRatio(3.0 / 2.0, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.gray.opacity(0.35), lineWidth: 1))
+                .overlay(alignment: .topTrailing) {
+                    if isFavorite {
+                        Image(systemName: "star.fill")
+                            .font(.caption.weight(.bold))
+                            .foregroundColor(.yellow)
+                            .padding(6)
+                            .background(Circle().fill(Color.black.opacity(0.55)))
+                            .padding(6)
+                    }
+                }
             Text(game.title)
                 .font(.subheadline.weight(.semibold))
                 .foregroundColor(.primary)
@@ -299,7 +448,12 @@ private struct GameCell: View {
 
     @ViewBuilder
     private var cover: some View {
-        if let image = UIImage(contentsOfFile: game.coverURL.path) {
+        if let picked = UIImage(contentsOfFile: game.customCoverURL.path) {
+            Image(uiImage: picked)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFill()
+        } else if let image = UIImage(contentsOfFile: game.coverURL.path) {
             Image(uiImage: image)
                 .resizable()
                 .interpolation(.none)
