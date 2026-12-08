@@ -100,10 +100,13 @@ Não precisa de Mac nem de conta de desenvolvedor paga. O app expira a cada 7 di
   completar o jogo, um aviso especial.
 - **Menu > Conquistas** mostra a lista do jogo (para desbloquear, desbloqueadas, sem suporte, não oficiais), com progresso, pontos, raridade e data.
 - **Softcore**: save states, cheats, avanço rápido e carregamento rápido continuam funcionando normalmente. Os pontos valem no seu perfil, mas não
-  entram no ranking hardcore (o hardcore, a presença rica e os placares ficam para uma próxima versão).
+  entram no ranking hardcore (o hardcore fica para uma versão futura: o RetroAchievements só aprova emuladores com 6 meses de lançamento público).
 - Sem internet, os desbloqueios ficam **pendentes** e são enviados quando a conexão volta (o app avisa nos dois momentos).
 - ROMs modificadas (hacks, traduções) normalmente têm outro hash e **não são reconhecidas**: o app avisa "Jogo não reconhecido".
 - Os títulos e as descrições das conquistas vêm do RetroAchievements, em geral em inglês.
+- **Presença rica**: nos jogos que têm, o seu perfil no RetroAchievements mostra o que você está fazendo, e o texto também aparece no topo de *Menu > Conquistas*.
+- **Placares**: só existem no modo hardcore, então ainda não estão no app.
+- O app se identifica ao servidor como `GBAEmu/versão (iOS x.y) mGBA/versão rcheevos/versão`, no formato que o RetroAchievements pede.
 - Vale para o **jogo 1** (o que você abriu); no link com você mesmo, o jogo 2 não tem conquistas.
 
 ---
@@ -142,7 +145,7 @@ Bluetooth e Wi-Fi ligados (permita a rede local na primeira vez).
 - Copiar o progresso de dentro do jogo para outro save não funciona durante o link. Copiar um save duplica o mesmo treinador (nome e número).
 - ROMs compactadas (`.zip`) não são aceitas: importe o `.gba`.
 - Sensores de cartucho (luz solar do Boktai, giroscópio do WarioWare Twisted, tilt) não são suportados.
-- Conquistas: só o **modo softcore** por enquanto (sem hardcore, presença rica nem placares). Só há conquistas no jogo 1. Cada vez que o app é instalado de
+- Conquistas: só o **modo softcore** por enquanto (sem hardcore nem placares, que dependem do hardcore). Só há conquistas no jogo 1. Cada vez que o app é instalado de
   novo com outra assinatura (SideStore), o Keychain pode não manter o login e será preciso entrar outra vez.
 - Um Apple ID gratuito expira o app em **7 dias** (regra da Apple). O SideStore renova, mas depende de um servidor de login da Apple, que já falhou
   uma vez (veja o guia de instalação).

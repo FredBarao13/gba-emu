@@ -98,6 +98,9 @@ static uint8_t* _readFile(const char* path, size_t* size) {
 
 /* ---- callbacks do rc_client ---- */
 
+/* Versão do mGBA (definida no próprio núcleo). */
+extern const char* const projectVersion;
+
 static uint32_t _readMemory(uint32_t address, uint8_t* buffer, uint32_t count, rc_client_t* client) {
 	GBABRA* ra = rc_client_get_userdata(client);
 	struct mCore* core = ra ? __atomic_load_n(&ra->core, __ATOMIC_ACQUIRE) : NULL;
@@ -247,7 +250,17 @@ GBABRA* gbab_ra_create(const char* appUserAgent, gbab_ra_http_fn http, gbab_ra_e
 
 	char clause[64] = "";
 	rc_client_get_user_agent_clause(ra->client, clause, sizeof(clause));
-	snprintf(ra->userAgent, sizeof(ra->userAgent), "%s %s", appUserAgent ? appUserAgent : "GBAEmu", clause);
+	/* Formato pedido pelo RetroAchievements: "App/versão (sistema) núcleo/versão" + a cláusula do rcheevos. */
+	char core[48];
+	const char* version = projectVersion ? projectVersion : "0";
+	size_t n = 0;
+	for (; version[n] && n < sizeof(core) - 1; ++n) {
+		char c = version[n];
+		core[n] = ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '.' || c == '-' ||
+		           c == '+') ? c : '_';
+	}
+	core[n] = '\0';
+	snprintf(ra->userAgent, sizeof(ra->userAgent), "%s mGBA/%s %s", appUserAgent ? appUserAgent : "GBAEmu", core, clause);
 	return ra;
 }
 
@@ -421,6 +434,19 @@ int gbab_ra_game_info(GBABRA* ra, GBABRAGame* out) {
 	out->pointsTotal = summary.points_core;
 	out->pointsUnlocked = summary.points_unlocked;
 	return 1;
+}
+
+int gbab_ra_rich_presence(GBABRA* ra, char* out, size_t outSize) {
+	if (!ra || !out || outSize == 0) {
+		return 0;
+	}
+	out[0] = '\0';
+	if (!rc_client_has_rich_presence(ra->client)) {
+		return 0;
+	}
+	rc_client_get_rich_presence_message(ra->client, out, outSize);
+	out[outSize - 1] = '\0';
+	return out[0] != '\0';
 }
 
 /* ---- lista de conquistas ---- */

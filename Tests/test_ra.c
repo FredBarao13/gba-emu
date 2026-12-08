@@ -140,7 +140,7 @@ static void* resp_main(void* arg) {
 static const char* ACHIEVEMENTS_JSON =
     "{\"Success\":true,\"GameId\":777,\"Title\":\"Test Game\",\"ConsoleId\":5,"
     "\"ImageIconUrl\":\"https://media.retroachievements.org/Images/000777.png\",\"RichPresenceGameId\":777,"
-    "\"RichPresencePatch\":\"\",\"Sets\":[{\"AchievementSetId\":1,\"GameId\":777,\"Title\":\"Test Game\","
+    "\"RichPresencePatch\":\"Format:F\\nFormatType=VALUE\\n\\nDisplay:\\nTeste no quadro @F(0xX000000)\",\"Sets\":[{\"AchievementSetId\":1,\"GameId\":777,\"Title\":\"Test Game\","
     "\"Type\":\"core\",\"ImageIconUrl\":\"https://media.retroachievements.org/Images/000777.png\","
     "\"Achievements\":["
     "{\"ID\":101,\"Title\":\"Frames\",\"Description\":\"Reach frame 120\",\"Flags\":3,\"Points\":5,"
@@ -384,7 +384,7 @@ static void test_login(void) {
 	CHECK(strcmp(user.username, "Tester") == 0, "usuário = %s", user.username);
 	CHECK(strcmp(user.token, "TOK") == 0, "token = %s", user.token);
 	CHECK(user.score == 123 && user.softcoreScore == 45, "pontuação %u / %u", user.score, user.softcoreScore);
-	CHECK(strstr(g_userAgent, "GBAEmu-test") && strstr(g_userAgent, "rcheevos/"), "user agent = \"%s\"", g_userAgent);
+	CHECK(strstr(g_userAgent, "GBAEmu-test") && strstr(g_userAgent, "rcheevos/") && strstr(g_userAgent, " mGBA/") && !strchr(strstr(g_userAgent, " mGBA/") + 6, '\n'), "user agent = \"%s\"", g_userAgent);
 }
 
 static void test_game(void) {
@@ -408,6 +408,13 @@ static void test_game(void) {
 	CHECK(info.numAchievements == 3 && info.numUnlocked == 1, "conquistas %u, desbloqueadas %u", info.numAchievements,
 	      info.numUnlocked);
 	CHECK(info.pointsTotal == 35 && info.pointsUnlocked == 20, "pontos %u / %u", info.pointsTotal, info.pointsUnlocked);
+
+	char presence[256];
+	CHECK(gbab_ra_rich_presence(g_ra, presence, sizeof(presence)) == 1, "jogo tem presença rica");
+	CHECK(strncmp(presence, "Teste no quadro ", 16) == 0, "texto da presença rica = \"%s\"", presence);
+	char tiny[8];
+	CHECK(gbab_ra_rich_presence(g_ra, tiny, sizeof(tiny)) == 1 && strlen(tiny) < sizeof(tiny), "buffer pequeno é respeitado");
+	CHECK(gbab_ra_rich_presence(NULL, presence, sizeof(presence)) == 0 && gbab_ra_rich_presence(g_ra, NULL, 0) == 0, "argumentos inválidos");
 
 	/* 101: contador de quadros em IWRAM (endereço 0 do RetroAchievements) */
 	CHECK(wait_event(GBAB_RA_EVENT_ACHIEVEMENT, 101, 15000, NULL), "conquista 101 (quadro >= 120)");
@@ -496,6 +503,7 @@ static void test_game(void) {
 	/* desligar do jogo */
 	gbab_ra_unload_game(g_ra);
 	CHECK(!gbab_ra_game_info(g_ra, &info), "sem jogo depois de descarregar");
+	CHECK(gbab_ra_rich_presence(g_ra, presence, sizeof(presence)) == 0, "sem presença rica sem jogo");
 	GBABRAList* empty = gbab_ra_list_create(g_ra);
 	CHECK(empty == NULL || gbab_ra_list_bucket_count(empty) == 0, "lista sem jogo é vazia");
 	gbab_ra_list_destroy(empty);
@@ -601,8 +609,8 @@ static void test_hook(void) {
 	sleep_ms(200);
 	CHECK(atomic_load(&log.resets) == 2, "carregar state avisado uma vez (%d)", atomic_load(&log.resets));
 
-	int frames = atomic_load(&log.frames);
 	gbab_internal_set_hook(g, NULL, NULL);
+	int frames = atomic_load(&log.frames); /* depois de tirar: a troca para o núcleo antes de voltar */
 	sleep_ms(200);
 	CHECK(atomic_load(&log.frames) == frames, "depois de tirar, o gancho não roda mais");
 	gbab_destroy(g);

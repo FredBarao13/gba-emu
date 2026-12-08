@@ -122,6 +122,12 @@ typedef struct GBABRAGame {
 /* Devolve 1 e preenche out se um jogo conhecido está carregado; senão 0. */
 int gbab_ra_game_info(GBABRA* ra, GBABRAGame* out);
 
+/* Texto da presença rica ("o que o jogador está fazendo") do jogo carregado, atualizado pelo
+ * jogo em tempo real. Devolve 1 e preenche out (UTF-8, terminado em NUL) se o jogo tem presença
+ * rica; senão 0. Pode ser chamada de qualquer thread. O RetroAchievements recebe o mesmo texto
+ * automaticamente (a cada 2 minutos), sem que o app precise fazer nada. */
+int gbab_ra_rich_presence(GBABRA* ra, char* out, size_t outSize);
+
 /* ---- lista de conquistas ---- */
 
 /* Grupos (bucketType): 1 bloqueadas, 2 desbloqueadas, 3 sem suporte nesta versão, 4 não oficiais. */

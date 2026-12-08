@@ -97,7 +97,9 @@ final class AchievementsManager: ObservableObject {
         configuration.waitsForConnectivity = false
         session = URLSession(configuration: configuration)
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
-        userAgent = "GBAEmu/" + version
+        // "App/version (system)": the C layer adds "mGBA/version rcheevos/version" (RetroAchievements format).
+        let os = ProcessInfo.processInfo.operatingSystemVersion
+        userAgent = "GBAEmu/\(version) (iOS \(os.majorVersion).\(os.minorVersion))"
         // The Swift enums mirror the C constants.
         assert(RAResult.ok.rawValue == Int(GBAB_RA_OK))
         assert(RAResult.credentials.rawValue == Int(GBAB_RA_ERR_CREDENTIALS))
@@ -403,6 +405,18 @@ final class AchievementsManager: ObservableObject {
             }
         }
         return AchievementSections.build(entries)
+    }
+
+    // MARK: - Rich presence
+
+    /// What the player is doing in the game ("Chapter 3, 12 badges..."), as the game's own script
+    /// describes it; nil when the game has none. RetroAchievements gets the same text by itself.
+    func richPresence() -> String? {
+        guard gameStatus == .ready, let client = currentClient else { return nil }
+        var buffer = [CChar](repeating: 0, count: 256)
+        guard gbab_ra_rich_presence(client, &buffer, buffer.count) != 0 else { return nil }
+        let message = buffer.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
+        return message.isEmpty ? nil : message
     }
 
     // MARK: - Events from the C layer

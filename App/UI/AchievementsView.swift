@@ -166,6 +166,8 @@ struct AchievementsSettingsPage: View {
         Section {
             Label("Modo softcore: save states, cheats e avanço rápido continuam funcionando.", systemImage: "checkmark.circle")
             Label("Os pontos valem no seu perfil, mas não entram no ranking hardcore (que chega numa versão futura).", systemImage: "info.circle")
+            Label("O seu perfil no RetroAchievements mostra o que você está jogando (presença rica), quando o jogo tem isso.", systemImage: "person.wave.2")
+            Label("Os placares do site só funcionam no modo hardcore, por isso ainda não estão aqui.", systemImage: "list.number")
             Label("Títulos e descrições vêm do RetroAchievements, geralmente em inglês.", systemImage: "globe")
             Label("ROMs modificadas (hacks, traduções) costumam não ser reconhecidas.", systemImage: "questionmark.circle")
         } header: {
@@ -264,6 +266,14 @@ struct AchievementsListView: View {
             }
             if summary.total > 0 {
                 ProgressView(value: summary.fraction)
+            }
+            // The game's own description of what the player is doing (updates while it plays).
+            TimelineView(.periodic(from: Date(), by: 2)) { _ in
+                if let presence = manager.richPresence() {
+                    Label(presence, systemImage: "gamecontroller")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
             if summary.isComplete {
                 Label("Todas as conquistas!", systemImage: "star.circle.fill")
