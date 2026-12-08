@@ -92,6 +92,20 @@ Não precisa de Mac nem de conta de desenvolvedor paga. O app expira a cada 7 di
   como "de outro treinador" pelo jogo.
 - **Outro aparelho por Bluetooth / Wi-Fi local**: um cria a sala, o outro entra.
 
+**Conquistas (RetroAchievements) — modo softcore**
+- Entre com a sua conta em *Ajustes > Conquistas* (usuário e senha de retroachievements.org). A senha é usada **uma vez**, só para o login: o app
+  **não a guarda**, guarda apenas o código de acesso (token) que o site devolve, no **Keychain** do iPhone.
+- Ligue **"Conquistas nos jogos"** (vem desligado). Ao abrir um jogo, o app calcula o código (hash) da ROM, o RetroAchievements reconhece o jogo e as
+  conquistas passam a ser avaliadas a cada quadro. Ao desbloquear uma, aparece um **aviso sobre o jogo** com a imagem, o título e os pontos; ao
+  completar o jogo, um aviso especial.
+- **Menu > Conquistas** mostra a lista do jogo (para desbloquear, desbloqueadas, sem suporte, não oficiais), com progresso, pontos, raridade e data.
+- **Softcore**: save states, cheats, avanço rápido e carregamento rápido continuam funcionando normalmente. Os pontos valem no seu perfil, mas não
+  entram no ranking hardcore (o hardcore, a presença rica e os placares ficam para uma próxima versão).
+- Sem internet, os desbloqueios ficam **pendentes** e são enviados quando a conexão volta (o app avisa nos dois momentos).
+- ROMs modificadas (hacks, traduções) normalmente têm outro hash e **não são reconhecidas**: o app avisa "Jogo não reconhecido".
+- Os títulos e as descrições das conquistas vêm do RetroAchievements, em geral em inglês.
+- Vale para o **jogo 1** (o que você abriu); no link com você mesmo, o jogo 2 não tem conquistas.
+
 ---
 
 ## Estado do projeto
@@ -100,7 +114,8 @@ Não precisa de Mac nem de conta de desenvolvedor paga. O app expira a cada 7 di
 |---|---|
 | Núcleo mGBA + ponte C (`Bridge/`) | Compilado e testado no Linux (`scripts/test_linux.sh`, inclusive com ASAN/UBSAN): execução, teclas, vídeo, pausa, velocidade, save states, cheats, link local, troca de jogador 1/2, link por rede, soft reset, persistência dos saves. |
 | Swift sem tela (`App/Model`, `App/Engine`, `App/Session`) | Typecheck no Linux com o compilador Swift e, depois, compilado no SDK real do iOS. |
-| Lógica dos botões, layouts, mapeamento do controle e operações de save (`ControlsLayout.swift`, `LayoutRepository.swift`, `QuickSlots.swift`, `ControllerMapping.swift`, `SaveOps.swift`, `LibraryQuery.swift`, `AnalogStick.swift`) | Testada no Linux com `scripts/test_layout_linux.sh` (posições, limites da tela, sem sobreposição, arquivos de layout, slots do save rápido, mapeamento, copiar/trocar/apagar/restaurar saves, pesquisa/ordem/favoritos, a conta do recorte da capa e a conversão do analógico em 4 e 8 direções). |
+| Lógica dos botões, layouts, mapeamento do controle e operações de save (`ControlsLayout.swift`, `LayoutRepository.swift`, `QuickSlots.swift`, `ControllerMapping.swift`, `SaveOps.swift`, `LibraryQuery.swift`, `AnalogStick.swift`, `AchievementsModel.swift`) | Testada no Linux com `scripts/test_layout_linux.sh` (posições, limites da tela, sem sobreposição, arquivos de layout, slots do save rápido, mapeamento, copiar/trocar/apagar/restaurar saves, pesquisa/ordem/favoritos, a conta do recorte da capa, a conversão do analógico em 4 e 8 direções e a lista, os avisos e os textos das conquistas). |
+| RetroAchievements (`Bridge/gbab_ra.c`, biblioteca rcheevos) | Testado no Linux com `scripts/test_linux.sh ra` (também com ASAN/UBSAN): servidor falso, ROM sintética, mapa de memória do GBA, hash da ROM, login (senha certa, errada e token vencido), desbloqueios, envio com falha de rede e reenvio, jogo desconhecido, lista de conquistas, reset e carregamento de estado, e a garantia de que ler a memória não mexe no tipo de save (Flash). **Ainda não testado contra o servidor real do RetroAchievements.** |
 | Telas (`App/UI`) | Compiladas e linkadas com Xcode 16.4 / SDK iOS 18.5 no Mac da nuvem do GitHub (`.github/workflows/build-ios.yml`). |
 | No iPhone | **Funcionando no iPhone do autor**, incluindo a **troca de Pokémon entre dois saves do mesmo jogo**. O **link por Bluetooth/Wi-Fi entre dois aparelhos** ainda **não foi testado em dois aparelhos reais**. |
 
@@ -127,6 +142,8 @@ Bluetooth e Wi-Fi ligados (permita a rede local na primeira vez).
 - Copiar o progresso de dentro do jogo para outro save não funciona durante o link. Copiar um save duplica o mesmo treinador (nome e número).
 - ROMs compactadas (`.zip`) não são aceitas: importe o `.gba`.
 - Sensores de cartucho (luz solar do Boktai, giroscópio do WarioWare Twisted, tilt) não são suportados.
+- Conquistas: só o **modo softcore** por enquanto (sem hardcore, presença rica nem placares). Só há conquistas no jogo 1. Cada vez que o app é instalado de
+  novo com outra assinatura (SideStore), o Keychain pode não manter o login e será preciso entrar outra vez.
 - Um Apple ID gratuito expira o app em **7 dias** (regra da Apple). O SideStore renova, mas depende de um servidor de login da Apple, que já falhou
   uma vez (veja o guia de instalação).
 
@@ -135,11 +152,12 @@ Bluetooth e Wi-Fi ligados (permita a rede local na primeira vez).
 ## Para quem quer mexer no código
 
 ```
-Bridge/     ponte C sobre o mGBA (gbab.h/.c) + camada de link por rede (gbab_netlink)
-App/        Model (biblioteca, saves, estados, cheats, ajustes), Engine (núcleo, áudio, transporte),
-            Session (uma partida), UI (SwiftUI/UIKit)
-scripts/    build_ios_core.sh (mGBA -> xcframework), test_linux.sh, test_layout_linux.sh, fetch_mgba.sh, split_pairing.py, ícone e ROM de teste
-Tests/      test_gbab.c (núcleo e ponte), LayoutTests/ (layouts dos botões) e swift-shims/ (typecheck no Linux)
+Bridge/     ponte C sobre o mGBA (gbab.h/.c) + camada de link por rede (gbab_netlink) + RetroAchievements (gbab_ra.h/.c, sobre a rcheevos)
+App/        Model (biblioteca, saves, estados, cheats, ajustes, modelo das conquistas), Engine (núcleo, áudio, transporte, gerente das conquistas),
+            Session (uma partida), Platform (Keychain), UI (SwiftUI/UIKit)
+scripts/    build_ios_core.sh (mGBA + rcheevos -> xcframework), test_linux.sh, test_layout_linux.sh, fetch_mgba.sh, fetch_rcheevos.sh,
+            split_pairing.py, ícone e ROM de teste
+Tests/      test_gbab.c (núcleo e ponte), test_ra.c (RetroAchievements), LayoutTests/ (layouts dos botões e modelo das conquistas) e swift-shims/ (typecheck no Linux)
 project.yml projeto do Xcode (XcodeGen)
 ```
 
@@ -148,8 +166,9 @@ Testar o núcleo no Linux (precisa de `gcc`, `cmake`, `make`, `git`, `python3`, 
 scripts/test_linux.sh            # todos os grupos
 scripts/test_linux.sh swap       # um grupo (basic speed states cheats local swap resume net bye reset saves)
 scripts/test_linux.sh "" --asan  # todos, com AddressSanitizer + UBSan
+scripts/test_linux.sh ra         # só o RetroAchievements (servidor falso; baixa a rcheevos na versão de scripts/rcheevos_version.sh)
 ```
-Testar a lógica dos layouts, do mapeamento do controle e das operações de save (precisa só do compilador Swift, `swiftc`): `scripts/test_layout_linux.sh`.
+Testar a lógica dos layouts, do mapeamento do controle, das operações de save e do modelo das conquistas (precisa só do compilador Swift, `swiftc`): `scripts/test_layout_linux.sh`.
 
 O script baixa o mGBA na versão fixada em `scripts/mgba_version.sh`, compila o núcleo e a ponte e roda tudo com uma ROM sintética gerada na hora.
 Nenhuma ROM comercial é usada.
@@ -158,6 +177,9 @@ Nenhuma ROM comercial é usada.
 - O núcleo de emulação é o **mGBA** (https://mgba.io, código em https://github.com/mgba-emu/mgba), licenciado sob a **Mozilla Public License 2.0**.
   O projeto baixa o mGBA **sem modificá-lo**, na versão exata fixada em `scripts/mgba_version.sh`. Se você distribuir o app compilado, inclua o aviso de
   licença do mGBA e o link para o código-fonte dele.
+- Para as conquistas o app usa a biblioteca oficial **rcheevos** (https://github.com/RetroAchievements/rcheevos), licenciada sob a **MIT**, baixada
+  **sem modificação** na versão fixada em `scripts/rcheevos_version.sh`. "RetroAchievements" é um serviço de terceiros (https://retroachievements.org);
+  este projeto não é afiliado a ele. Siga as regras do site ao usar a sua conta.
 - O código deste projeto (`Bridge/`, `App/`, `scripts/`, `Tests/`) está sob a **licença MIT** (veja o arquivo [LICENSE](LICENSE)), copyright de FredBarao13.
   Ela **não** cobre o mGBA, que segue a MPL-2.0 descrita acima.
 - "Game Boy Advance", "Nintendo" e "Pokémon" são marcas de seus donos; este projeto não é afiliado a eles. O app não contém ROMs, BIOS nem

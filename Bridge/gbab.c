@@ -1,4 +1,5 @@
 #include "gbab.h"
+#include "gbab_internal.h"
 #include "gbab_netlink.h"
 
 #include <mgba/core/cheats.h>
@@ -76,6 +77,14 @@ struct GBAB {
 	bool chordFired;
 	int64_t chordSince;
 	uint32_t resetCount; /* atomic */
+	uint32_t loadCount;  /* atomic: save states loaded */
+
+	/* per-frame hook (RetroAchievements). Changed only with the core thread interrupted or
+	 * stopped; read on the core thread from the frame callback. */
+	gbab_hook_fn hook;
+	void* hookCtx;
+	uint32_t hookSeenReset;
+	uint32_t hookSeenLoad;
 
 	/* cheats */
 	struct mCheatSet* cheats[MAX_CHEATS];
@@ -200,6 +209,19 @@ static void _frameCallback(struct mCoreThread* thread) {
 	}
 	++g->pubFrame;
 	pthread_mutex_unlock(&g->frameMutex);
+
+	if (g->hook) {
+		int flags = GBAB_HOOK_FRAME;
+		uint32_t resets = __atomic_load_n(&g->resetCount, __ATOMIC_SEQ_CST);
+		uint32_t loads = __atomic_load_n(&g->loadCount, __ATOMIC_SEQ_CST);
+		if (resets != g->hookSeenReset || loads != g->hookSeenLoad) {
+			/* The emulated memory jumped (reset or save state): the hook must start over. */
+			flags |= GBAB_HOOK_RESET;
+			g->hookSeenReset = resets;
+			g->hookSeenLoad = loads;
+		}
+		g->hook(g->hookCtx, g->core, flags);
+	}
 }
 
 static double _baseFps(GBAB* g) {
@@ -679,6 +701,9 @@ int gbab_state_load(GBAB* g, const char* path) {
 	}
 	mCoreThreadInterrupt(&g->thread);
 	bool ok = mCoreLoadStateNamed(g->core, vf, STATE_LOAD_FLAGS);
+	if (ok) {
+		__atomic_add_fetch(&g->loadCount, 1, __ATOMIC_SEQ_CST);
+	}
 	mCoreThreadContinue(&g->thread);
 	vf->close(vf);
 	if (ok) {
@@ -1104,4 +1129,75 @@ int gbab_link_status(GBAB* g) {
 	default:
 		return GBAB_LINK_NONE;
 	}
+}
+
+/* ---- internal API for gbab_ra.c (RetroAchievements) ---- */
+
+struct mCore* gbab_internal_core(GBAB* g) {
+	return g ? g->core : NULL;
+}
+
+void gbab_internal_set_hook(GBAB* g, gbab_hook_fn fn, void* ctx) {
+	if (!g) {
+		return;
+	}
+	bool interrupt = _running(g);
+	if (interrupt) {
+		mCoreThreadInterrupt(&g->thread);
+	}
+	g->hook = fn;
+	g->hookCtx = fn ? ctx : NULL;
+	g->hookSeenReset = __atomic_load_n(&g->resetCount, __ATOMIC_SEQ_CST);
+	g->hookSeenLoad = __atomic_load_n(&g->loadCount, __ATOMIC_SEQ_CST);
+	if (interrupt) {
+		mCoreThreadContinue(&g->thread);
+	}
+}
+
+/* RetroAchievements' view of the GBA: 0x000000-0x007FFF is internal work RAM, 0x008000-0x047FFF
+ * external work RAM and 0x048000-0x057FFF the cartridge save. Reads the emulator's own arrays
+ * directly (no bus access): going through the bus would make mGBA decide the save type is SRAM
+ * the first time the save area is touched, which breaks Flash games. Call on the core thread. */
+uint32_t gbab_internal_ra_read(struct mCore* core, uint32_t address, uint8_t* buffer, uint32_t count) {
+	if (!core || !core->board || !buffer) {
+		return 0;
+	}
+	struct GBA* gba = core->board;
+	uint32_t done = 0;
+	while (done < count) {
+		uint32_t at = address + done;
+		const uint8_t* base = NULL;
+		uint32_t available = 0;
+		if (at < 0x8000u) {
+			if (gba->memory.iwram) {
+				base = (const uint8_t*) gba->memory.iwram + at;
+				available = 0x8000u - at;
+			}
+		} else if (at < 0x48000u) {
+			if (gba->memory.wram) {
+				base = (const uint8_t*) gba->memory.wram + (at - 0x8000u);
+				available = 0x48000u - at;
+			}
+		} else if (at < 0x58000u) {
+			const struct GBASavedata* save = &gba->memory.savedata;
+			if (save->data && save->type != GBA_SAVEDATA_AUTODETECT && save->type != GBA_SAVEDATA_FORCE_NONE) {
+				uint32_t offset = at - 0x48000u;
+				uint32_t size = (uint32_t) GBASavedataSize(save);
+				if (offset < size) {
+					base = save->data + offset;
+					available = size - offset;
+				}
+			}
+		}
+		if (!base || available == 0) {
+			break;
+		}
+		uint32_t chunk = count - done;
+		if (chunk > available) {
+			chunk = available;
+		}
+		memcpy(buffer + done, base, chunk);
+		done += chunk;
+	}
+	return done;
 }

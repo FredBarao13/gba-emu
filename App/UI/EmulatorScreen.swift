@@ -44,6 +44,7 @@ struct EmulatorScreen: View {
                     statusBadge
                 }
                 toastOverlay
+                AchievementToastOverlay()
             }
             .alert(confirmationTitle, isPresented: confirmationBinding) {
                 Button(confirmationButton, role: .destructive) {

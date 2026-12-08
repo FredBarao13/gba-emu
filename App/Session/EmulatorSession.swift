@@ -106,6 +106,8 @@ final class EmulatorSession: ObservableObject, Identifiable {
     private var toastWork: DispatchWorkItem?
     private var observers: [NSObjectProtocol] = []
     private var settingsObserver: AnyCancellable?
+    /// RetroAchievements tracking is on for this session's game (see updateAchievements).
+    private var achievementsOn = false
 
     // Last values sent to the core, so that moving an unrelated slider does not interrupt it.
     private var appliedSpeed: Float = -1
@@ -168,6 +170,7 @@ final class EmulatorSession: ObservableObject, Identifiable {
         startHeartbeat()
         setupControllers()
         observeSettings()
+        updateAchievements()
         if resumedAutomatically {
             showToast("Continuando de onde você parou")
         }
@@ -444,8 +447,22 @@ final class EmulatorSession: ObservableObject, Identifiable {
         }
     }
 
+    /// Starts or stops the RetroAchievements tracking of this game to match the setting.
+    private func updateAchievements() {
+        guard !closed else { return }
+        let wanted = settings.achievementsEnabled
+        guard wanted != achievementsOn else { return }
+        achievementsOn = wanted
+        if wanted {
+            AchievementsManager.shared.beginGame(engine: primary.engine, rom: primary.game.romURL)
+        } else {
+            AchievementsManager.shared.endGame(for: primary.engine)
+        }
+    }
+
     private func settingsChanged() {
         guard !closed else { return }
+        updateAchievements()
         if settings.ffMode != appliedFFMode {
             appliedFFMode = settings.ffMode
             if ffActive {
@@ -992,6 +1009,8 @@ final class EmulatorSession: ObservableObject, Identifiable {
         _ = writeAutoState()
 
         closed = true
+        // Before the core is destroyed: the achievements hook lives on the core's thread.
+        AchievementsManager.shared.endGame(for: primary.engine)
         heartbeat?.invalidate()
         heartbeat = nil
         toastWork?.cancel()

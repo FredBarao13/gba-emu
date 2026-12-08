@@ -27,6 +27,9 @@ struct SettingsView: View {
                     resumeSection
                     quickSection
                 }
+                category("Conquistas", icon: "trophy", summary: settings.achievementsEnabled ? "Ligado" : "Desligado") {
+                    AchievementsSettingsPage(settings: settings)
+                }
                 category("Som e sistema", icon: "speaker.wave.2") {
                     soundSection
                     biosSection

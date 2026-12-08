@@ -747,5 +747,143 @@ do {
     check(eightAlways, "8 dir: nunca fica sem direção com o analógico empurrado")
 }
 
+// MARK: - RetroAchievements (model, pop-up queue, texts)
+
+func raItem(_ id: Int, title: String = "T", points: Int = 5, unlocked: Bool = false, date: Double? = nil,
+            progress: String = "", rarity: Double = 0, kind: AchievementKind = .standard,
+            badge: String? = "https://x/b.png", locked: String? = "https://x/b_lock.png") -> AchievementItem {
+    return AchievementItem(id: id, title: title, detail: "d\(id)", points: points,
+                           badgeURL: badge.flatMap { URL(string: $0) }, lockedBadgeURL: locked.flatMap { URL(string: $0) },
+                           progress: progress, percent: 0, rarity: rarity,
+                           unlockDate: date.map { Date(timeIntervalSince1970: $0) }, unlocked: unlocked, kind: kind)
+}
+
+do {
+    // result codes mirror GBAB_RA_* (gbab_ra.h)
+    check(RAResult(code: 0) == .ok && RAResult(code: 1) == .credentials && RAResult(code: 2) == .unknownGame
+          && RAResult(code: 3) == .aborted && RAResult(code: 4) == .other, "RAResult: códigos do C")
+    check(RAResult(code: 99) == .other && RAResult(code: -1) == .other, "RAResult: código desconhecido vira 'outro'")
+
+    // kinds and groups
+    check(AchievementKind(code: 0) == .standard && AchievementKind(code: 1) == .missable
+          && AchievementKind(code: 2) == .progression && AchievementKind(code: 3) == .win, "tipos de conquista")
+    check(AchievementKind(code: 42) == .standard, "tipo desconhecido vira comum")
+    check(AchievementKind.standard.label == nil && AchievementKind.missable.label == "Perdível"
+          && AchievementKind.progression.label == "Progressão" && AchievementKind.win.label == "Vitória", "etiquetas dos tipos")
+    check(AchievementGroup(code: 1) == .locked && AchievementGroup(code: 2) == .unlocked
+          && AchievementGroup(code: 3) == .unsupported && AchievementGroup(code: 4) == .unofficial
+          && AchievementGroup(code: 0) == .other && AchievementGroup(code: 77) == .other, "grupos do C")
+    let groupsInOrder: [AchievementGroup] = [.locked, .unlocked, .unsupported, .unofficial, .other]
+    check(groupsInOrder.map { $0.order } == [0, 1, 2, 3, 4], "ordem dos grupos")
+    check(Set(groupsInOrder.map { $0.title }).count == 5, "cada grupo tem título próprio")
+
+    // item helpers
+    let locked = raItem(1)
+    let earned = raItem(2, unlocked: true)
+    check(locked.shownBadgeURL?.absoluteString == "https://x/b_lock.png", "bloqueada mostra a imagem cinza")
+    check(earned.shownBadgeURL?.absoluteString == "https://x/b.png", "desbloqueada mostra a imagem colorida")
+    check(raItem(3, badge: nil, locked: nil).shownBadgeURL == nil, "sem imagem: nil")
+    check(!raItem(4, progress: "").hasProgress && raItem(4, progress: "3/10").hasProgress, "progresso só com texto")
+    check(!raItem(5, unlocked: true, progress: "10/10").hasProgress, "desbloqueada não mostra contador")
+    check(raItem(6, rarity: 0).rarityText == nil, "raridade desconhecida não aparece")
+    check(raItem(6, rarity: 3.25).rarityText == "3.2% dos jogadores" || raItem(6, rarity: 3.25).rarityText == "3.3% dos jogadores", "raridade baixa com 1 casa")
+    check(raItem(6, rarity: 47.6).rarityText == "48% dos jogadores", "raridade alta arredonda")
+    check(raItem(6, rarity: 10).rarityText == "10% dos jogadores", "raridade 10% sem casa")
+    check(raItem(7, points: 1).pointsText == "1 ponto" && raItem(7, points: 0).pointsText == "0 pontos"
+          && raItem(7, points: 25).pointsText == "25 pontos", "pontos no singular/plural")
+
+    // sections
+    let entries: [(group: AchievementGroup, item: AchievementItem)] = [
+        (.unlocked, raItem(10, unlocked: true, date: 100)),
+        (.locked, raItem(11)),
+        (.unlocked, raItem(12, unlocked: true, date: 300)),
+        (.unofficial, raItem(13)),
+        (.locked, raItem(14, points: 10)),
+        (.unlocked, raItem(15, unlocked: true, date: 200)),
+        (.unsupported, raItem(16)),
+        (.unlocked, raItem(17, unlocked: true, date: 300)),
+        (.unlocked, raItem(18, unlocked: true)),
+    ]
+    let sections = AchievementSections.build(entries)
+    check(sections.map { $0.group } == [.locked, .unlocked, .unsupported, .unofficial], "seções: bloqueadas, desbloqueadas, sem suporte, não oficiais")
+    check(sections[0].items.map { $0.id } == [11, 14], "bloqueadas mantêm a ordem do servidor")
+    check(sections[1].items.map { $0.id } == [12, 17, 15, 10, 18], "desbloqueadas: mais recentes primeiro, empate pela ordem, sem data por último")
+    check(sections[0].totalPoints == 15, "soma de pontos da seção")
+    check(sections[0].title == "Para desbloquear" && sections[1].title == "Desbloqueadas", "títulos das seções")
+    check(Set(sections.map { $0.id }).count == sections.count, "ids das seções são únicos")
+    check(AchievementSections.build([]).isEmpty, "sem conquistas, sem seções")
+    check(AchievementSections.build([(.locked, raItem(1))]).map { $0.group } == [.locked], "uma só seção")
+    let reversed = AchievementSections.build(Array(entries.reversed()))
+    check(reversed.map { $0.group } == sections.map { $0.group }, "a ordem das seções não depende da ordem da entrada")
+    check(reversed[1].items.prefix(2).map { $0.id }.sorted() == [12, 17], "as mais recentes continuam no topo")
+
+    // game summary
+    func summary(_ total: Int, _ unlocked: Int, points: Int = 100, got: Int = 40) -> GameSummary {
+        return GameSummary(gameId: 1, title: "Jogo", badgeURL: nil, total: total, unlocked: unlocked,
+                           unsupported: 0, pointsTotal: points, pointsUnlocked: got)
+    }
+    check(summary(0, 0).fraction == 0 && !summary(0, 0).isComplete, "jogo sem conquistas: 0%, não completo")
+    check(summary(0, 0).progressText == "Este jogo ainda não tem conquistas", "texto de jogo sem conquistas")
+    check(abs(summary(10, 4).fraction - 0.4) < 1e-9, "fração 4/10")
+    check(summary(10, 10).isComplete && summary(10, 10).fraction == 1, "completo")
+    check(!summary(10, 9).isComplete, "9 de 10 não é completo")
+    check(summary(10, 12).fraction == 1, "fração limitada a 1")
+    check(summary(10, 4).progressText == "4 de 10 conquistas", "texto de progresso")
+    check(summary(10, 4, points: 100, got: 40).pointsText == "40 de 100 pontos", "texto de pontos")
+    check(summary(10, 4, points: 1, got: 0).pointsText == "0 de 1 ponto", "texto de pontos no singular")
+
+    // pop-up queue
+    func toast(_ id: Int, _ style: AchievementToast.Style = .unlocked) -> AchievementToast {
+        return AchievementToast(id: id, style: style, title: "t\(id)", subtitle: "", points: 0, badgeURL: nil)
+    }
+    var queue = ToastQueue()
+    check(queue.current == nil && queue.waiting.isEmpty, "fila começa vazia")
+    check(queue.finish() == nil && queue.current == nil, "terminar com a fila vazia não faz nada")
+    check(queue.push(toast(1)), "o primeiro vai direto para a tela")
+    check(queue.current?.id == 1, "primeiro na tela")
+    check(!queue.push(toast(2)) && !queue.push(toast(3)), "os seguintes esperam")
+    check(queue.waiting.map { $0.id } == [2, 3], "ordem de espera")
+    check(queue.finish()?.id == 2 && queue.current?.id == 2, "terminar mostra o próximo")
+    check(queue.finish()?.id == 3, "e o seguinte")
+    check(queue.finish() == nil && queue.current == nil && queue.waiting.isEmpty, "e depois nada")
+    check(queue.push(toast(4)) && queue.current?.id == 4, "depois de esvaziar, volta a ir direto")
+    queue.push(toast(5)); queue.push(toast(6))
+    queue.clear()
+    check(queue.current == nil && queue.waiting.isEmpty, "limpar esvazia tudo")
+
+    var flood = ToastQueue()
+    flood.push(toast(0))
+    for i in 1...30 { flood.push(toast(i)) }
+    check(flood.waiting.count == ToastQueue.maxWaiting, "fila de espera tem limite")
+    check(flood.current?.id == 0, "o da tela não é descartado")
+    check(flood.waiting.first?.id == 21 && flood.waiting.last?.id == 30, "descarta os mais antigos que esperam")
+
+    var timing = ToastQueue()
+    let aToast = toast(1, .unlocked), cToast = toast(2, .completed), iToast = toast(3, .info)
+    check(timing.duration(of: aToast) == 5 && timing.duration(of: cToast) == 6.5 && timing.duration(of: iToast) == 3.5, "duração sem fila")
+    timing.push(aToast); timing.push(cToast)
+    check(timing.duration(of: aToast) == 3 && timing.duration(of: cToast) == 3 && timing.duration(of: iToast) == 3, "duração menor com fila")
+    check(ToastQueue.maxWaiting >= 5, "limite de espera razoável")
+
+    // texts
+    check(RAText.points(1) == "1 ponto" && RAText.points(2) == "2 pontos" && RAText.points(0) == "0 pontos", "RAText.points")
+    check(RAText.signInError(.ok, message: nil, usedPassword: true).isEmpty, "login ok: sem erro")
+    check(RAText.signInError(.credentials, message: nil, usedPassword: true).contains("senha"), "senha errada")
+    check(RAText.signInError(.credentials, message: nil, usedPassword: false).contains("expirou"), "token vencido")
+    check(RAText.signInError(.other, message: "timeout", usedPassword: true).contains("(timeout)"), "erro de rede traz a mensagem")
+    check(!RAText.signInError(.other, message: "  ", usedPassword: true).contains("("), "mensagem em branco é ignorada")
+    check(!RAText.signInError(.other, message: nil, usedPassword: true).isEmpty, "erro de rede sem mensagem")
+    check(RAText.signInError(.aborted, message: nil, usedPassword: true).contains("cancelado"), "login cancelado")
+    check(RAText.loadError(.ok, message: nil).isEmpty, "carregar ok: sem erro")
+    check(RAText.loadError(.unknownGame, message: nil).contains("não está no RetroAchievements"), "jogo desconhecido")
+    check(RAText.loadError(.credentials, message: nil).contains("Ajustes"), "carregar sem sessão")
+    check(RAText.loadError(.other, message: "HTTP 500").contains("(HTTP 500)"), "carregar com erro traz a mensagem")
+    check(RAText.serverError(nil) == "O RetroAchievements recusou um envio.", "erro do servidor sem texto")
+    check(RAText.serverError("  ") == "O RetroAchievements recusou um envio.", "erro do servidor em branco")
+    check(RAText.serverError(" Token inválido\n") == "RetroAchievements: Token inválido", "erro do servidor aparado")
+    // the password must never be part of any text
+    check(!RAText.signInError(.credentials, message: "minhasenha", usedPassword: true).contains("minhasenha"), "mensagem do erro de credencial não é repetida")
+}
+
 print("\(checks) verificações, \(failures) falhas")
 exit(failures == 0 ? 0 : 1)

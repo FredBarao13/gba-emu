@@ -31,6 +31,11 @@ done
 
 MGBA="$WORK/mgba"
 "$HERE/scripts/fetch_mgba.sh" "$MGBA"
+# rcheevos: a biblioteca oficial do RetroAchievements (conquistas).
+RC_DIR="$WORK/rcheevos"
+"$HERE/scripts/fetch_rcheevos.sh" "$RC_DIR"
+# shellcheck source=rcheevos_sources.sh
+. "$HERE/scripts/rcheevos_sources.sh"
 mkdir -p "$WORK" "$OUT"
 
 # build_slice <nome> <sdk: iphoneos|iphonesimulator> <arquitetura> <triple do clang>
@@ -68,7 +73,22 @@ build_slice() {
 			-Wall -Wextra -Wno-missing-field-initializers -DNDEBUG $defs $incs -I"$HERE/Bridge" \
 			-c "$HERE/Bridge/$src.c" -o "$dir/$src.o"
 	done
-	libtool -static -o "$dir/libgbab.a" "$dir/cmake/libmgba.a" "$dir/gbab.o" "$dir/gbab_netlink.o" 2>/dev/null
+
+	# Conquistas: a camada gbab_ra + o rcheevos (sem avisos: o código não é nosso).
+	local rc_objs=() rc_src rc_obj
+	mkdir -p "$dir/rc"
+	for rc_src in "${RC_SRC_FILES[@]}"; do
+		rc_obj="$dir/rc/rc_$(basename "$rc_src" .c).o"
+		xcrun --sdk "$sdk_name" clang -target "$triple" -isysroot "$sdk" -std=gnu11 -O2 -fwrapv -w -DNDEBUG \
+			"${RC_DEFINES[@]}" "${RC_INCLUDES[@]}" -c "$RC_DIR/$rc_src" -o "$rc_obj"
+		rc_objs+=("$rc_obj")
+	done
+	xcrun --sdk "$sdk_name" clang -target "$triple" -isysroot "$sdk" -std=gnu11 -O2 -fwrapv \
+		-Wall -Wextra -Wno-missing-field-initializers -DNDEBUG "${RC_DEFINES[@]}" "${RC_INCLUDES[@]}" \
+		-I"$HERE/Bridge" -c "$HERE/Bridge/gbab_ra.c" -o "$dir/gbab_ra.o"
+
+	libtool -static -o "$dir/libgbab.a" "$dir/cmake/libmgba.a" "$dir/gbab.o" "$dir/gbab_netlink.o" \
+		"$dir/gbab_ra.o" "${rc_objs[@]}" 2>/dev/null
 }
 
 rm -rf "$WORK/device" "$WORK/sim-arm64" "$WORK/sim-x86_64" "$WORK/simulator"

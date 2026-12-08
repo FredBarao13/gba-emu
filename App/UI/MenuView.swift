@@ -7,6 +7,7 @@ struct MenuView: View {
     let onExit: () -> Void
 
     @ObservedObject private var layouts = LayoutStore.shared
+    @ObservedObject private var achievements = AchievementsManager.shared
     @Environment(\.dismiss) private var dismiss
     @State private var confirmReset = false
     @State private var layoutEditor: EditorRequest?
@@ -36,6 +37,21 @@ struct MenuView: View {
                         CheatsView(session: session)
                     } label: {
                         Label("Cheats", systemImage: "wand.and.stars")
+                    }
+                    if settings.achievementsEnabled {
+                        NavigationLink {
+                            AchievementsListView()
+                        } label: {
+                            HStack {
+                                Label("Conquistas", systemImage: "trophy")
+                                if let progress = achievementsProgress {
+                                    Spacer()
+                                    Text(progress)
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
                     }
                     NavigationLink {
                         LinkView(session: session, closeMenu: { dismiss() })
@@ -125,6 +141,12 @@ struct MenuView: View {
         } message: {
             Text("É como apertar o botão de reset do console: o que foi salvo dentro do jogo é mantido, o que não foi salvo se perde.")
         }
+    }
+
+    /// "3/10" next to the menu entry while the game's achievements are loaded.
+    private var achievementsProgress: String? {
+        guard achievements.gameStatus == .ready, let summary = achievements.summary, summary.total > 0 else { return nil }
+        return "\(summary.unlocked)/\(summary.total)"
     }
 
     private var linkTitle: String {

@@ -117,6 +117,8 @@ final class SettingsStore: ObservableObject {
     @Published var swapControllerAB: Bool { didSet { defaults.set(swapControllerAB, forKey: "swapControllerAB") } }
     /// Hide the on-screen buttons while a usable controller is connected.
     @Published var hideTouchWhenController: Bool { didSet { defaults.set(hideTouchWhenController, forKey: "hideTouchWhenController") } }
+    /// RetroAchievements tracking while playing (off until the player asks for it).
+    @Published var achievementsEnabled: Bool { didSet { defaults.set(achievementsEnabled, forKey: "achievementsEnabled") } }
 
     // Home screen
     @Published var librarySortKey: LibrarySortKey { didSet { defaults.set(librarySortKey.rawValue, forKey: "librarySortKey") } }
@@ -195,6 +197,7 @@ final class SettingsStore: ObservableObject {
             "respectSilentSwitch": false,
             "swapControllerAB": false,
             "hideTouchWhenController": true,
+            "achievementsEnabled": false,
             "librarySortKey": LibrarySortKey.lastPlayed.rawValue,
             "librarySortReversed": false,
             "analogMode": AnalogMode.fourWay.rawValue,
@@ -227,6 +230,7 @@ final class SettingsStore: ObservableObject {
         respectSilentSwitch = d.bool(forKey: "respectSilentSwitch")
         swapControllerAB = d.bool(forKey: "swapControllerAB")
         hideTouchWhenController = d.bool(forKey: "hideTouchWhenController")
+        achievementsEnabled = d.bool(forKey: "achievementsEnabled")
         if let key = LibrarySortKey(rawValue: d.string(forKey: "librarySortKey") ?? "") {
             librarySortKey = key
             librarySortReversed = d.bool(forKey: "librarySortReversed")
