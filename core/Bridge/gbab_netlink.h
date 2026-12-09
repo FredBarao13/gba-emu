@@ -28,6 +28,21 @@ enum {
 	GBAB_NL_LOST = 2,
 };
 
+/* Counters since the driver was created. Safe to read from any thread. */
+struct GBABNetLinkStats {
+	uint32_t reqSent;        /* master: transfers announced to the slave */
+	uint32_t reqReceived;    /* slave: transfers announced by the master */
+	uint32_t respSent;       /* slave: answers sent */
+	uint32_t respReceived;   /* master: answers received */
+	uint32_t reqDropped;     /* slave: queue overflow, master words lost */
+	uint32_t respDropped;    /* master: queue overflow, slave words lost */
+	uint32_t reqUnanswered;  /* master: requests the slave skipped (seen from the sequence numbers) */
+	uint32_t silent;         /* master: transfers that completed without the slave's word */
+	int32_t rttMs;           /* master: smoothed request -> answer time, -1 = not measured */
+	int32_t backlog;         /* master: answers waiting for the next transfer; slave: requests waiting */
+	int32_t maxBacklog;      /* highest `backlog` seen */
+};
+
 /* role: 0 = master, 1 = slave */
 struct GBABNetLink* GBABNetLinkCreate(int role, GBABNetSend send, void* ctx);
 struct GBASIODriver* GBABNetLinkDriver(struct GBABNetLink* n);
@@ -47,6 +62,7 @@ void GBABNetLinkShutdown(struct GBABNetLink* n);
 void GBABNetLinkDestroy(struct GBABNetLink* n);
 
 int GBABNetLinkStatus(struct GBABNetLink* n);
+void GBABNetLinkGetStats(struct GBABNetLink* n, struct GBABNetLinkStats* out);
 
 #ifdef __cplusplus
 }

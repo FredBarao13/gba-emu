@@ -1,0 +1,69 @@
+# Publica o relé do link na Cloudflare (plano gratuito) e testa o endereço publicado.
+# Como usar (uma vez): veja server/README.md, "Publicar na Cloudflare". Depois: aba "Actions" > "Publicar relé do link" > "Run workflow".
+name: Publicar relé do link
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+    working-directory: server
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v4
+
+      - name: Instalar o Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Conferir os segredos da Cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Faltam os segredos CLOUDFLARE_API_TOKEN e/ou CLOUDFLARE_ACCOUNT_ID (Settings > Secrets and variables > Actions). Veja server/README.md."
+            exit 1
+          fi
+
+      - name: Testes antes de publicar
+        run: npm test
+
+      - name: Publicar
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          npx wrangler deploy 2>&1 | tee deploy.log
+          url=$(grep -o 'https://[A-Za-z0-9._-]*workers\.dev' deploy.log | head -1)
+          if [ -z "$url" ]; then
+            echo "::error::Não achei o endereço publicado na saída do wrangler (veja o log acima)."
+            exit 1
+          fi
+          echo "RELAY_HTTPS=$url" >> "$GITHUB_ENV"
+          echo "### Relé publicado" >> "$GITHUB_STEP_SUMMARY"
+          echo "Endereço para os apps: \`wss://${url#https://}\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Testar o relé publicado
+        env:
+          RELAY_MAX_RTT_MS: "400"
+        run: |
+          sleep 5
+          curl -fsS "$RELAY_HTTPS/health"
+          RELAY_URL="wss://${RELAY_HTTPS#https://}" node --test --test-reporter=spec test/conformance.test.mjs

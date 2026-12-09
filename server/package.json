@@ -1,0 +1,20 @@
+{
+  "name": "gbaemu-relay",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Relé do link do GBA Emu (iOS/Android) pela internet: sala por código, só repassa bytes.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "start": "node node/server.mjs",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "dependencies": {
+    "ws": "8.23.1"
+  },
+  "devDependencies": {
+    "wrangler": "4.172.1"
+  }
+}

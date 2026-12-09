@@ -16,6 +16,7 @@ Detalhes e funcionalidades de cada app: [app iOS](ios/README.md) · [app Android
 
 **Link entre aparelhos (em desenvolvimento):** hoje o link funciona entre dois iPhones (Bluetooth / Wi-Fi local) e no mesmo aparelho.
 O plano é permitir também **iPhone ↔ Android**, na mesma rede Wi-Fi (conexão direta) e pela internet (por um servidor-relé simples).
+O protocolo e o servidor-relé já estão prontos e testados; falta ligá-los aos apps (veja [docs/PROTOCOLO-LINK.md](docs/PROTOCOLO-LINK.md)).
 
 ## Como o repositório está organizado
 
@@ -24,14 +25,16 @@ core/      Código C compartilhado pelos dois apps: ponte sobre o mGBA (gbab), l
            RetroAchievements (gbab_ra), mais os scripts de build/teste e os testes em C. Roda e é testado no Linux.
 ios/       App iOS (Swift/SwiftUI): código, projeto Xcode (XcodeGen), scripts e testes do iOS.
 android/   App Android (Kotlin + NDK): em desenvolvimento.
-server/    Servidor-relé do link pela internet: em desenvolvimento.
+server/    Servidor-relé do link pela internet (Cloudflare Workers ou Node): pronto e testado, ainda não ligado aos apps.
 docs/      Tutoriais de instalação e documentos de projeto.
 .github/   Workflows que compilam os apps na nuvem do GitHub (sem precisar de Mac nem de Android Studio).
 ```
 
 ## Estado do projeto
 - **iOS**: funcionando no iPhone do autor, com todas as funcionalidades listadas em [ios/README.md](ios/README.md), inclusive conquistas (RetroAchievements, modo softcore).
-- **Núcleo C compartilhado** (`core/`): 492 testes do núcleo e 129 do RetroAchievements no Linux, inclusive com AddressSanitizer/UBSan.
+- **Núcleo C compartilhado** (`core/`): 667 testes do núcleo e 129 do RetroAchievements no Linux, inclusive com AddressSanitizer/UBSan. Incluem um simulador
+  de internet (latência, variação e travadas) para o link: sem perda de palavras até ~300 ms de ping, e o que passa do limite é contado e reportado.
+- **Relé do link** (`server/`): 29 testes (regras + comportamento) no servidor Node e 19 no Cloudflare Worker rodando localmente; ainda não foi publicado.
 - **Android** e **link iPhone ↔ Android**: em planejamento e desenvolvimento, em lotes (veja o histórico de commits e as releases).
 
 ## Licenças e avisos

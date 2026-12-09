@@ -35,13 +35,25 @@
  *    (0xFFFF, "slave silent") and the slave's answer is queued and handed to
  *    the *next* transfer. Answers are consumed strictly once and in order, so
  *    the slave's word stream is never duplicated or reordered, only delayed.
+ *  - Over a slow link (internet relay) the master's transfers keep their own
+ *    pace, so answers pile up behind the delay: the game sees the slave's words
+ *    about one round trip late. A stall that delays the link by X ms adds X ms
+ *    to that delay for good (the queue only drains if the game transfers faster
+ *    than once per answer). Both queues hold NL_QUEUE entries (about a second
+ *    of 60 Hz transfers); past that the oldest entry is dropped and counted in
+ *    the stats, which is the point where a game's own protocol is lost anyway.
+ *  - REQ carries a sequence number (1, 2, ...) that RESP echoes. The master
+ *    measures the round trip from it and notices requests the slave dropped.
+ *    Sequence 0 means "unknown" (older peers), the exchange then works exactly
+ *    as before, just without those two extras.
  */
 
 #define NL_PROTO_VERSION 1
 #define NL_PKT_LEN 8
 #define NL_POLL_INTERVAL 2048
 #define NL_SLAVE_GAP 16384  /* ~1 ms of emulated time for the slave's IRQ handler */
-#define NL_FIFO 16
+#define NL_QUEUE 64         /* entries of each queue: ~1 s of 60 Hz transfers */
+#define NL_TS 128           /* REQ send times kept for the round-trip estimate (power of 2) */
 #define NL_DEAD_MS 1500     /* no answer at all for this long => link lost */
 #define NL_DEFAULT_WAIT_MS 8
 #define NL_DRIVER_ID 0x4B4C4E47
@@ -57,6 +69,11 @@ enum {
 struct NLWord {
 	uint16_t data;
 	bool valid;
+};
+
+struct NLReq {
+	uint16_t data;
+	uint32_t seq;
 };
 
 struct GBABNetLink {
@@ -80,16 +97,22 @@ struct GBABNetLink {
 	bool reqSent;               /* a REQ was sent for the transfer in flight */
 	int outstanding;            /* REQs sent and not answered yet */
 	int64_t progressMs;         /* last RESP, or when `outstanding` left 0 */
-	struct NLWord resp[NL_FIFO];
+	uint32_t reqSeq;            /* sequence number of the last REQ sent (0 = none yet) */
+	uint32_t lastRespSeq;       /* highest REQ sequence number answered so far */
+	int64_t reqTime[NL_TS];     /* send time of REQ `seq`, at index seq % NL_TS */
+	int rttMs;                  /* smoothed REQ -> RESP time, -1 = unknown */
+	struct NLWord resp[NL_QUEUE];
 	int respHead, respCount;
 
 	/* slave */
-	uint16_t reqQ[NL_FIFO];
+	struct NLReq reqQ[NL_QUEUE];
 	int reqHead, reqCount;
 	bool slaveBusy;
 	uint16_t slaveData[4];
 	int32_t lastFinish;
 	bool haveFinish;
+
+	struct GBABNetLinkStats stats;
 
 	struct mTimingEvent pollEvent;
 };
@@ -110,6 +133,10 @@ static void _deadlineIn(struct timespec* ts, int ms) {
 	}
 }
 
+static uint32_t _unpackSeq(const uint8_t* b) {
+	return (uint32_t) b[4] | ((uint32_t) b[5] << 8) | ((uint32_t) b[6] << 16) | ((uint32_t) b[7] << 24);
+}
+
 static void _pack(uint8_t* b, uint8_t type, uint8_t aux, uint16_t data, uint32_t seq) {
 	b[0] = type;
 	b[1] = aux;
@@ -122,12 +149,12 @@ static void _pack(uint8_t* b, uint8_t type, uint8_t aux, uint16_t data, uint32_t
 }
 
 /* Never call with n->mutex held: the transport may re-enter Receive. */
-static void _emit(struct GBABNetLink* n, uint8_t type, uint8_t aux, uint16_t data) {
+static void _emit(struct GBABNetLink* n, uint8_t type, uint8_t aux, uint16_t data, uint32_t seq) {
 	if (!n->send) {
 		return;
 	}
 	uint8_t buf[NL_PKT_LEN];
-	_pack(buf, type, aux, data, 0);
+	_pack(buf, type, aux, data, seq);
 	n->send(n->sendCtx, buf, NL_PKT_LEN);
 }
 
@@ -136,6 +163,7 @@ static void _clearQueues(struct GBABNetLink* n) {
 	n->reqHead = n->reqCount = 0;
 	n->outstanding = 0;
 	n->reqSent = false;
+	n->lastRespSeq = n->reqSeq;
 }
 
 /* Mirrors what mGBA's own lockstep driver keeps in SIOCNT/RCNT: Ready (SD),
@@ -170,6 +198,7 @@ static void _pollEvent(struct mTiming* timing, void* context, uint32_t cyclesLat
 	bool reply = false;
 	uint16_t replyData = 0;
 	uint8_t replyAux = 0;
+	uint32_t replySeq = 0;
 
 	pthread_mutex_lock(&n->mutex);
 	_updateReady(n);
@@ -177,10 +206,12 @@ static void _pollEvent(struct mTiming* timing, void* context, uint32_t cyclesLat
 		int32_t now = mTimingCurrentTime(timing);
 		bool gapOk = !n->haveFinish || (now - n->lastFinish) >= NL_SLAVE_GAP;
 		if (gapOk) {
-			uint16_t masterData = n->reqQ[n->reqHead];
-			n->reqHead = (n->reqHead + 1) % NL_FIFO;
+			uint16_t masterData = n->reqQ[n->reqHead].data;
+			replySeq = n->reqQ[n->reqHead].seq;
+			n->reqHead = (n->reqHead + 1) % NL_QUEUE;
 			--n->reqCount;
 			reply = true;
+			++n->stats.respSent;
 			if (n->localMode != GBA_SIO_MULTI || n->status != GBAB_NL_CONNECTED) {
 				replyAux = 1;
 				replyData = 0xFFFF;
@@ -201,7 +232,7 @@ static void _pollEvent(struct mTiming* timing, void* context, uint32_t cyclesLat
 	pthread_mutex_unlock(&n->mutex);
 
 	if (reply) {
-		_emit(n, PKT_RESP, replyAux, replyData);
+		_emit(n, PKT_RESP, replyAux, replyData, replySeq);
 	}
 	/* Reschedule relative to now; a late callback must not stack events. */
 	int32_t next = NL_POLL_INTERVAL - (int32_t) cyclesLate;
@@ -278,7 +309,7 @@ static void _setMode(struct GBASIODriver* d, enum GBASIOMode mode) {
 	n->localMode = (int) mode;
 	_updateReady(n);
 	pthread_mutex_unlock(&n->mutex);
-	_emit(n, PKT_MODE, (uint8_t) mode, 0);
+	_emit(n, PKT_MODE, (uint8_t) mode, 0, 0);
 }
 
 static bool _handlesMode(struct GBASIODriver* d, enum GBASIOMode mode) {
@@ -316,22 +347,30 @@ static bool _start(struct GBASIODriver* d) {
 	}
 	uint16_t own = sio->p->memory.io[GBA_REG(SIOMLT_SEND)];
 	bool send = false;
+	uint32_t seq = 0;
 
 	pthread_mutex_lock(&n->mutex);
 	n->masterSend = own;
 	n->reqSent = false;
 	if (n->status == GBAB_NL_CONNECTED && n->remoteMode == GBA_SIO_MULTI) {
+		int64_t now = _nowMs();
 		if (n->outstanding == 0) {
-			n->progressMs = _nowMs();
+			n->progressMs = now;
 		}
 		++n->outstanding;
 		n->reqSent = true;
 		send = true;
+		if (++n->reqSeq == 0) {
+			n->reqSeq = 1; /* 0 is "unknown" on the wire */
+		}
+		seq = n->reqSeq;
+		n->reqTime[seq % NL_TS] = now;
+		++n->stats.reqSent;
 	}
 	pthread_mutex_unlock(&n->mutex);
 
 	if (send) {
-		_emit(n, PKT_REQ, 0, own);
+		_emit(n, PKT_REQ, 0, own, seq);
 	}
 	return true;
 }
@@ -348,7 +387,10 @@ static void _finishMultiplayer(struct GBASIODriver* d, uint16_t data[4]) {
 		}
 		if (n->reqSent) {
 			n->reqSent = false;
-			if (n->respCount == 0 && n->waitMs > 0) {
+			/* When the measured round trip is longer than the wait, the answer
+			 * cannot be here in time: don't block the emulation for nothing. */
+			bool mayWait = n->waitMs > 0 && !(n->rttMs >= 0 && n->rttMs > n->waitMs);
+			if (n->respCount == 0 && mayWait) {
 				struct timespec deadline;
 				_deadlineIn(&deadline, n->waitMs);
 				while (n->respCount == 0 && !n->shutdown && n->status == GBAB_NL_CONNECTED) {
@@ -359,15 +401,19 @@ static void _finishMultiplayer(struct GBASIODriver* d, uint16_t data[4]) {
 			}
 			if (n->respCount > 0) {
 				struct NLWord w = n->resp[n->respHead];
-				n->respHead = (n->respHead + 1) % NL_FIFO;
+				n->respHead = (n->respHead + 1) % NL_QUEUE;
 				--n->respCount;
 				if (w.valid) {
 					data[1] = w.data;
+				} else {
+					++n->stats.silent;
 				}
-			} else if (n->status == GBAB_NL_CONNECTED && n->outstanding > 0 &&
-			           _nowMs() - n->progressMs > NL_DEAD_MS) {
-				n->status = GBAB_NL_LOST;
-				_updateReady(n);
+			} else {
+				++n->stats.silent;
+				if (n->status == GBAB_NL_CONNECTED && n->outstanding > 0 && _nowMs() - n->progressMs > NL_DEAD_MS) {
+					n->status = GBAB_NL_LOST;
+					_updateReady(n);
+				}
 			}
 		}
 	} else if (n->slaveBusy) {
@@ -397,6 +443,7 @@ struct GBABNetLink* GBABNetLinkCreate(int role, GBABNetSend send, void* ctx) {
 	n->localMode = -1;
 	n->remoteMode = -1;
 	n->waitMs = NL_DEFAULT_WAIT_MS;
+	n->rttMs = -1;
 	pthread_mutex_init(&n->mutex, NULL);
 	pthread_cond_init(&n->cond, NULL);
 
@@ -444,7 +491,7 @@ void GBABNetLinkSetWaitMs(struct GBABNetLink* n, int ms) {
 }
 
 void GBABNetLinkHello(struct GBABNetLink* n) {
-	_emit(n, PKT_HELLO, (uint8_t) n->role, NL_PROTO_VERSION);
+	_emit(n, PKT_HELLO, (uint8_t) n->role, NL_PROTO_VERSION, 0);
 }
 
 void GBABNetLinkReceive(struct GBABNetLink* n, const uint8_t* b, size_t len) {
@@ -475,23 +522,60 @@ void GBABNetLinkReceive(struct GBABNetLink* n, const uint8_t* b, size_t len) {
 		n->remoteMode = aux == 0xFF ? -1 : (int) (int8_t) aux;
 		break;
 	case PKT_REQ:
-		if (n->role == 1 && n->status == GBAB_NL_CONNECTED && n->reqCount < NL_FIFO) {
-			n->reqQ[(n->reqHead + n->reqCount) % NL_FIFO] = data;
+		if (n->role == 1 && n->status == GBAB_NL_CONNECTED) {
+			if (n->reqCount == NL_QUEUE) { /* overflow: drop the oldest */
+				n->reqHead = (n->reqHead + 1) % NL_QUEUE;
+				--n->reqCount;
+				++n->stats.reqDropped;
+			}
+			struct NLReq* r = &n->reqQ[(n->reqHead + n->reqCount) % NL_QUEUE];
+			r->data = data;
+			r->seq = _unpackSeq(b);
 			++n->reqCount;
+			++n->stats.reqReceived;
+			if (n->reqCount > n->stats.maxBacklog) {
+				n->stats.maxBacklog = n->reqCount;
+			}
 		}
 		break;
 	case PKT_RESP:
 		if (n->role == 0 && n->outstanding > 0) {
-			--n->outstanding;
-			n->progressMs = _nowMs();
-			if (n->respCount == NL_FIFO) { /* overflow: drop the oldest */
-				n->respHead = (n->respHead + 1) % NL_FIFO;
-				--n->respCount;
+			int64_t now = _nowMs();
+			uint32_t seq = _unpackSeq(b);
+			int answered = 1;
+			if (seq != 0) {
+				/* Echo of a REQ number. Anything older than the last answer, or
+				 * newer than the last request, is not something we can match. */
+				if ((int32_t) (seq - n->lastRespSeq) <= 0 || (int32_t) (n->reqSeq - seq) < 0) {
+					break;
+				}
+				uint32_t gap = seq - n->lastRespSeq - 1; /* requests the slave never answered */
+				answered = (int) (gap < NL_QUEUE * 4u ? gap : NL_QUEUE * 4u) + 1;
+				n->stats.reqUnanswered += gap;
+				n->lastRespSeq = seq;
+				if (n->reqSeq - seq < NL_TS) {
+					int64_t sample = now - n->reqTime[seq % NL_TS];
+					if (sample < 0) {
+						sample = 0;
+					}
+					n->rttMs = n->rttMs < 0 ? (int) sample : (int) ((n->rttMs * 7 + sample + 4) / 8);
+				}
 			}
-			struct NLWord* w = &n->resp[(n->respHead + n->respCount) % NL_FIFO];
+			n->outstanding = answered < n->outstanding ? n->outstanding - answered : 0;
+			n->progressMs = now;
+			if (n->respCount == NL_QUEUE) { /* overflow: drop the oldest */
+				n->respHead = (n->respHead + 1) % NL_QUEUE;
+				--n->respCount;
+				++n->stats.respDropped;
+			}
+			struct NLWord* w = &n->resp[(n->respHead + n->respCount) % NL_QUEUE];
 			w->data = data;
 			w->valid = aux == 0;
 			++n->respCount;
+			++n->stats.respReceived;
+			if (n->respCount > n->stats.maxBacklog) {
+				n->stats.maxBacklog = n->respCount;
+			}
 		}
 		break;
 	case PKT_BYE:
@@ -506,8 +590,8 @@ void GBABNetLinkReceive(struct GBABNetLink* n, const uint8_t* b, size_t len) {
 	pthread_mutex_unlock(&n->mutex);
 
 	if (replyHello) {
-		_emit(n, PKT_HELLO, (uint8_t) n->role, NL_PROTO_VERSION);
-		_emit(n, PKT_MODE, modeToSend, 0);
+		_emit(n, PKT_HELLO, (uint8_t) n->role, NL_PROTO_VERSION, 0);
+		_emit(n, PKT_MODE, modeToSend, 0, 0);
 	}
 }
 
@@ -523,7 +607,7 @@ void GBABNetLinkShutdown(struct GBABNetLink* n) {
 	pthread_cond_broadcast(&n->cond);
 	pthread_mutex_unlock(&n->mutex);
 	if (wasConnected) {
-		_emit(n, PKT_BYE, 0, 0);
+		_emit(n, PKT_BYE, 0, 0, 0);
 	}
 }
 
@@ -538,4 +622,20 @@ void GBABNetLinkDestroy(struct GBABNetLink* n) {
 
 int GBABNetLinkStatus(struct GBABNetLink* n) {
 	return n ? n->status : GBAB_NL_LOST;
+}
+
+void GBABNetLinkGetStats(struct GBABNetLink* n, struct GBABNetLinkStats* out) {
+	if (!out) {
+		return;
+	}
+	memset(out, 0, sizeof(*out));
+	out->rttMs = -1;
+	if (!n) {
+		return;
+	}
+	pthread_mutex_lock(&n->mutex);
+	*out = n->stats;
+	out->rttMs = n->rttMs;
+	out->backlog = n->role == 0 ? n->respCount : n->reqCount;
+	pthread_mutex_unlock(&n->mutex);
 }

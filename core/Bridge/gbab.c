@@ -1058,6 +1058,34 @@ void gbab_link_net_set_wait_ms(GBAB* g, int ms) {
 
 /* The send callback may re-enter gbab_link_net_receive (in-process
  * transports do), so no lock is held while calling into the link. */
+int gbab_link_net_stats(GBAB* g, gbab_net_stats* out) {
+	if (!out) {
+		return 0;
+	}
+	memset(out, 0, sizeof(*out));
+	out->rtt_ms = -1;
+	if (!g) {
+		return 0;
+	}
+	struct GBABNetLink* n = _netAcquire(g);
+	if (!n) {
+		return 0;
+	}
+	struct GBABNetLinkStats st;
+	GBABNetLinkGetStats(n, &st);
+	/* A device is either master or slave, so the other side's counters are 0. */
+	out->requests = st.reqSent + st.reqReceived;
+	out->answers = st.respReceived + st.respSent;
+	out->dropped = st.reqDropped + st.respDropped;
+	out->unanswered = st.reqUnanswered;
+	out->silent = st.silent;
+	out->rtt_ms = st.rttMs;
+	out->backlog = st.backlog;
+	out->max_backlog = st.maxBacklog;
+	_netRelease(g);
+	return 1;
+}
+
 void gbab_link_net_hello(GBAB* g) {
 	if (!g) {
 		return;

@@ -1,0 +1,52 @@
+# Testa o servidor-relé do link (pasta server/): servidor Node e Cloudflare Worker (rodando localmente no workerd).
+name: Testar relé do link
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    paths:
+      - "server/**"
+      - ".github/workflows/test-relay.yml"
+  pull_request:
+    paths:
+      - "server/**"
+      - ".github/workflows/test-relay.yml"
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+    working-directory: server
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v4
+
+      - name: Instalar o Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Testes (regras e servidor Node)
+        run: npm test
+
+      - name: Testes (Cloudflare Worker + Durable Object, workerd local)
+        env:
+          CI: "1"
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          npx wrangler dev --local --port 8787 --ip 127.0.0.1 > wrangler.log 2>&1 &
+          for i in $(seq 1 60); do curl -fs http://127.0.0.1:8787/health && break; sleep 2; done
+          RELAY_URL=ws://127.0.0.1:8787 node --test --test-reporter=spec test/conformance.test.mjs || { cat wrangler.log; exit 1; }

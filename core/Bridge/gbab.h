@@ -171,6 +171,20 @@ void gbab_link_net_detach(GBAB* g);
 
 int gbab_link_status(GBAB* g);
 
+/* Quality of the network link, for a status line in the UI. Counters run since
+ * the link was attached. Returns 0 (and zeroes `out`) when no network link is attached. */
+typedef struct {
+	uint32_t requests;    /* master: transfers started; slave: transfers announced to it */
+	uint32_t answers;     /* master: slave words received; slave: words sent back */
+	uint32_t dropped;     /* words lost to a full queue (the link was >~1 s behind) */
+	uint32_t unanswered;  /* master: transfers the slave never answered */
+	uint32_t silent;      /* master: transfers that completed without the slave's word */
+	int32_t rtt_ms;       /* master: smoothed round trip in ms, -1 = not measured yet */
+	int32_t backlog;      /* words waiting to be used; how many transfers behind the link runs */
+	int32_t max_backlog;
+} gbab_net_stats;
+int gbab_link_net_stats(GBAB* g, gbab_net_stats* out);
+
 #ifdef __cplusplus
 }
 #endif

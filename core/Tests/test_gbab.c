@@ -807,6 +807,11 @@ struct Msg {
 struct Pipe {
 	GBAB* dst;
 	int latencyMs;
+	int jitterMs;       /* +- random extra delay (delivery stays in order, like TCP) */
+	int stallEveryMs;   /* every so often the pipe holds everything for stallMs (a TCP hiccup) */
+	int stallMs;
+	int64_t lastDue, nextStall;
+	unsigned rng;
 	volatile int drop; /* blackhole */
 	pthread_t th;
 	pthread_mutex_t mu;
@@ -822,14 +827,28 @@ static void pipe_send(void* ctx, const uint8_t* data, size_t len) {
 	if (p->drop || len != 8) {
 		return;
 	}
-	if (p->latencyMs == 0) {
+	if (p->latencyMs == 0 && p->jitterMs == 0 && p->stallMs == 0) {
 		gbab_link_net_receive(p->dst, data, len); /* synchronous: exercises re-entrancy */
 		return;
 	}
 	struct Msg* m = calloc(1, sizeof(*m));
-	m->due = now_ms() + p->latencyMs;
-	memcpy(m->data, data, 8);
 	pthread_mutex_lock(&p->mu);
+	int64_t now = now_ms();
+	int64_t due = now + p->latencyMs;
+	if (p->jitterMs > 0) {
+		p->rng = p->rng * 1664525u + 1013904223u;
+		due += (int) ((p->rng >> 16) % (unsigned) (2 * p->jitterMs + 1)) - p->jitterMs;
+	}
+	if (p->stallMs > 0 && now >= p->nextStall) {
+		due += p->stallMs;
+		p->nextStall = now + p->stallEveryMs;
+	}
+	if (due < p->lastDue) {
+		due = p->lastDue; /* in order */
+	}
+	p->lastDue = due;
+	m->due = due;
+	memcpy(m->data, data, 8);
 	if (p->tail) {
 		p->tail->next = m;
 	} else {
@@ -875,6 +894,7 @@ static void pipe_init(struct Pipe* p, GBAB* dst, int latency) {
 	memset(p, 0, sizeof(*p));
 	p->dst = dst;
 	p->latencyMs = latency;
+	p->rng = 12345u + (unsigned) latency;
 	pthread_mutex_init(&p->mu, NULL);
 	pthread_cond_init(&p->cv, NULL);
 	p->run = 1;
@@ -894,9 +914,15 @@ static void pipe_close(struct Pipe* p) {
 	}
 }
 
+static int g_jitterMs, g_stallEveryMs, g_stallMs;
+static int g_stallFirstMs;   /* delay of the first stall, counted from attaching (0 = at once) */
+static bool g_wan;           /* internet-like case: judge by the link contract, not by a LAN's word counts */
+static bool g_expectDrops;   /* overload case: words may be lost, but only reported ones */
+
 static void run_net_case(const char* label, int latencyMs, int waitMs, bool premode, uint32_t linkKey) {
 	bool irq = linkKey == LINK_IRQ;
-	printf("[net link] %s (one-way latency %d ms, master wait %d ms, %s, %s)\n", label, latencyMs, waitMs,
+	printf("[net link] %s (one-way latency %d ms +-%d, stall %d ms every %d ms, master wait %d ms, %s, %s)\n", label, latencyMs,
+	       g_jitterMs, g_stallMs, g_stallEveryMs, waitMs,
 	       premode ? "already in cable club when connecting" : "cable club entered after connecting",
 	       irq ? "serial interrupts" : "polling");
 	char tagA[32], tagB[32];
@@ -916,6 +942,11 @@ static void run_net_case(const char* label, int latencyMs, int waitMs, bool prem
 	struct Pipe ab, ba; /* ab: A -> B */
 	pipe_init(&ab, b, latencyMs);
 	pipe_init(&ba, a, latencyMs);
+	ab.jitterMs = ba.jitterMs = g_jitterMs;
+	ab.stallEveryMs = ba.stallEveryMs = g_stallEveryMs;
+	ab.stallMs = ba.stallMs = g_stallMs;
+	int64_t tAttach = now_ms();
+	ab.nextStall = ba.nextStall = tAttach + g_stallFirstMs;
 
 	CHECK(gbab_link_net_attach(a, 0, pipe_send, &ab) == GBAB_OK, "attach master");
 	CHECK(gbab_link_net_attach(b, 1, pipe_send, &ba) == GBAB_OK, "attach slave");
@@ -942,11 +973,52 @@ static void run_net_case(const char* label, int latencyMs, int waitMs, bool prem
 	uint32_t ca = gbab_read32(a, A_COUNT) - ca0, cb = gbab_read32(b, A_COUNT) - cb0;
 	uint32_t fa = gbab_read32(a, A_FRAME) - fa0, fb = gbab_read32(b, A_FRAME) - fb0;
 	printf("  in %u/%u frames: master got %u slave words, slave got %u master words\n", fa, fb, ca, cb);
-	/* Serial interrupts see every transfer. A ROM that polls once per frame can
-	 * lose a word whenever two land in the same frame, so it only has to see about half. */
-	unsigned pct = irq ? 90 : 40;
-	CHECK(ca >= fa * pct / 100, "master saw only %u slave words in %u frames", ca, fa);
-	CHECK(cb >= fb * pct / 100, "slave saw only %u master words in %u frames", cb, fb);
+	gbab_net_stats stA, stB;
+	CHECK(gbab_link_net_stats(a, &stA) == 1 && gbab_link_net_stats(b, &stB) == 1, "net stats available while linked");
+	printf("  master: %u transfers, %u slave words, %u silent, %u dropped, %u unanswered, rtt %d ms, backlog %d (max %d)\n",
+	       stA.requests, stA.answers, stA.silent, stA.dropped, stA.unanswered, stA.rtt_ms, stA.backlog, stA.max_backlog);
+	printf("  slave:  %u requests, %u answers, %u dropped, backlog %d (max %d)\n", stB.requests, stB.answers, stB.dropped,
+	       stB.backlog, stB.max_backlog);
+	CHECK(gbab_link_status(a) == GBAB_LINK_NET_CONNECTED && gbab_link_status(b) == GBAB_LINK_NET_CONNECTED,
+	      "still connected after the run");
+	CHECK(stA.requests > 0 && stB.requests > 0, "traffic was counted");
+	if (latencyMs > 0) {
+		/* the round trip the master measured must match what the pipe imposes (in-order delivery
+		 * lets jitter and stalls add to it, never subtract) */
+		int lo = (int) (2 * latencyMs * 0.9) - 4;
+		int hi = 2 * latencyMs + 4 * g_jitterMs + 2 * g_stallMs + 60;
+		CHECK(stA.rtt_ms >= lo && stA.rtt_ms <= hi, "measured round trip %d ms, expected %d..%d", stA.rtt_ms, lo, hi);
+	}
+	if (g_expectDrops) {
+		CHECK(stA.dropped + stB.dropped > 0, "an overload beyond the queues is reported (dropped=%u+%u)", stA.dropped, stB.dropped);
+	} else {
+		CHECK(stA.dropped == 0 && stB.dropped == 0, "no word lost to a full queue (dropped=%u+%u)", stA.dropped, stB.dropped);
+		CHECK(stA.unanswered == 0, "the slave answered every transfer (%u skipped)", stA.unanswered);
+	}
+	int sampleGap = 3; /* most a polling-free ROM can skip between two sampled words of the other side */
+	if (g_wan) {
+		/* On a slow link the slave's word reaches the game one round trip late, and every delay the
+		 * link adds shows up as transfers that complete without it (silent). Delay in frames: */
+		int64_t runMs = now_ms() - tAttach;
+		int stalls = g_stallEveryMs > 0 ? (int) (runMs / g_stallEveryMs) + 1 : 0;
+		double delayFrames = (2.0 * latencyMs + 2.0 * g_jitterMs + 2.0 * g_stallMs * stalls) / 16.7;
+		if (!g_expectDrops) {
+			CHECK(stA.silent <= delayFrames + 8, "master got %u silent transfers, the delay explains at most %.0f", stA.silent,
+			      delayFrames + 8);
+			double oneWay = (latencyMs + g_jitterMs + (double) g_stallMs * stalls) / 16.7;
+			CHECK(cb + oneWay + 8 >= fb, "slave saw only %u master words in %u frames (one-way delay %.0f frames)", cb, fb, oneWay);
+		}
+		/* The test ROM changes its word once per frame and the slave answers with whatever it holds when
+		 * the request arrives. After a jitter spike or a stall the requests land in a burst: repeated
+		 * words, then a gap of frames that were never sampled. That is not loss (see the counters). */
+		sampleGap = (int) ((2 * g_jitterMs + g_stallMs) / 16.7) + 3;
+	} else {
+		/* Serial interrupts see every transfer. A ROM that polls once per frame can
+		 * lose a word whenever two land in the same frame, so it only has to see about half. */
+		unsigned pct = irq ? 90 : 40;
+		CHECK(ca >= fa * pct / 100, "master saw only %u slave words in %u frames", ca, fa);
+		CHECK(cb >= fb * pct / 100, "slave saw only %u master words in %u frames", cb, fb);
+	}
 
 	uint32_t sa = gbab_read16(a, A_SIOCNT), sb = gbab_read16(b, A_SIOCNT);
 	CHECK((sa & 0xC) == 0x8, "A master bits: SIOCNT 0x%04X", sa);
@@ -963,9 +1035,16 @@ static void run_net_case(const char* label, int latencyMs, int waitMs, bool prem
 	gbab_set_paused(b, 1);
 	uint16_t log[256];
 	uint32_t n = read_log(b, log, 200);
-	check_log("slave log of master words", log, n, 0xA, irq ? 1 : 3, true);
-	n = read_log(a, log, 200);
-	check_log("master log of slave words", log, n, 0xB, irq ? 3 : 3, false);
+	if (g_expectDrops) {
+		/* words may be missing, but never reordered or from the wrong side */
+		check_log("slave log of master words", log, n, 0xA, 255, false);
+		n = read_log(a, log, 200);
+		check_log("master log of slave words", log, n, 0xB, 255, false);
+	} else {
+		check_log("slave log of master words", log, n, 0xA, irq ? 1 : 3, true);
+		n = read_log(a, log, 200);
+		check_log("master log of slave words", log, n, 0xB, sampleGap, false);
+	}
 	gbab_set_paused(a, 0);
 	gbab_set_paused(b, 0);
 
@@ -1019,6 +1098,37 @@ static void test_net_link(void) {
 	if (want < 0 || want == 3) {
 		run_net_case("slow link (Bluetooth-like)", 18, 8, true, LINK_POLL);
 	}
+}
+
+/* Internet-like conditions (a relay server in the middle): long delays, jitter and TCP stalls. */
+static void test_net_wan(void) {
+	const struct {
+		const char* label;
+		int latency, jitter, stallEvery, stallMs, stallFirst;
+		bool overload;
+	} cases[] = {
+		{"internet, good (RTT ~80 ms)", 40, 8, 0, 0, 0, false},
+		{"internet, average (RTT ~160 ms)", 80, 25, 0, 0, 0, false},
+		{"internet, bad (RTT ~300 ms, stalls)", 150, 60, 2500, 400, 0, false},
+		/* one 1.2 s hiccup: ~72 transfers pile up, more than the 64-entry queue holds */
+		{"internet, overloaded (one 1.2 s stall)", 40, 10, 100000, 1200, 1500, true},
+	};
+	const char* only = getenv("NETCASE");
+	int want = only ? atoi(only) : -1;
+	for (int i = 0; i < 4; ++i) {
+		if (want >= 0 && want != i) {
+			continue;
+		}
+		g_jitterMs = cases[i].jitter;
+		g_stallEveryMs = cases[i].stallEvery;
+		g_stallMs = cases[i].stallMs;
+		g_stallFirstMs = cases[i].stallFirst;
+		g_expectDrops = cases[i].overload;
+		g_wan = true;
+		run_net_case(cases[i].label, cases[i].latency, 8, false, LINK_IRQ);
+	}
+	g_jitterMs = g_stallEveryMs = g_stallMs = g_stallFirstMs = 0;
+	g_wan = g_expectDrops = false;
 }
 
 static void test_net_goodbye_and_destroy(void) {
@@ -1376,6 +1486,7 @@ int main(int argc, char** argv) {
 	    {"swap", test_swap_stress},
 	    {"resume", test_resume_invariants},
 	    {"net", test_net_link},
+	    {"netwan", test_net_wan},
 	    {"bye", test_net_goodbye_and_destroy},
 	};
 	size_t i;
