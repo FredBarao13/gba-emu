@@ -50,19 +50,23 @@ export function startServer({ port = 0, host = "127.0.0.1" } = {}) {
     rooms.set(code, room);
     const other = role === "host" ? "guest" : "host";
     const bucket = new TokenBucket();
+    let closing = false; // depois de fechar por erro, o que ainda estava na fila não é repassado
     ws.send(welcomeMessage(role, d.peerPresent));
     if (room[other]) room[other].send(peerMessage(true));
 
     ws.on("message", (data, isBinary) => {
+      if (closing) return;
       if (!isBinary) {
         if (data.toString() === "ping") ws.send("pong");
         return; // qualquer outro texto é ignorado
       }
       if (!isValidFrame(data)) {
+        closing = true;
         ws.close(CLOSE.BAD_FRAME, "frames are 8 bytes");
         return;
       }
       if (!bucket.take()) {
+        closing = true;
         ws.close(CLOSE.RATE_LIMIT, "too many messages");
         return;
       }

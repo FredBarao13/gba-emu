@@ -49,4 +49,4 @@ jobs:
         run: |
           npx wrangler dev --local --port 8787 --ip 127.0.0.1 > wrangler.log 2>&1 &
           for i in $(seq 1 60); do curl -fs http://127.0.0.1:8787/health && break; sleep 2; done
-          RELAY_URL=ws://127.0.0.1:8787 node --test --test-reporter=spec test/conformance.test.mjs || { cat wrangler.log; exit 1; }
+          RELAY_URL=ws://127.0.0.1:8787 node --test --test-reporter=spec test/conformance.test.mjs || { echo "--- fim do log do wrangler ---"; tail -n 15 wrangler.log; exit 1; }

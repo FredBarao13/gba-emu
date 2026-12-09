@@ -21,7 +21,7 @@ export default {
 export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.buckets = new WeakMap(); // limite de ritmo por conexão (volta a zero se a sala hibernar: tudo bem)
+    this.limits = new WeakMap(); // por conexão: limite de ritmo e "já fechei por erro" (zera se a sala hibernar: tudo bem)
     // "ping" -> "pong" sem acordar a sala e sem custo.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
@@ -52,17 +52,20 @@ export class Room extends DurableObject {
   }
 
   async webSocketMessage(ws, message) {
+    let st = this.limits.get(ws);
+    if (!st) {
+      st = { bucket: new TokenBucket(), closing: false };
+      this.limits.set(ws, st);
+    }
+    if (st.closing) return; // fechada por erro: o que ainda estava na fila não é repassado
     if (typeof message === "string") return; // "ping" nem chega aqui; outros textos são ignorados
     if (!isValidFrame(message)) {
+      st.closing = true;
       ws.close(CLOSE.BAD_FRAME, "frames are 8 bytes");
       return;
     }
-    let bucket = this.buckets.get(ws);
-    if (!bucket) {
-      bucket = new TokenBucket();
-      this.buckets.set(ws, bucket);
-    }
-    if (!bucket.take()) {
+    if (!st.bucket.take()) {
+      st.closing = true;
       ws.close(CLOSE.RATE_LIMIT, "too many messages");
       return;
     }
