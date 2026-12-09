@@ -1,6 +1,6 @@
 # Projeto Xcode gerado com XcodeGen (https://github.com/yonaskolb/XcodeGen):
 #   brew install xcodegen && xcodegen generate
-# Antes, rode scripts/build_ios_core.sh para criar Frameworks/GBABridge.xcframework.
+# Rode tudo a partir da pasta ios/. Antes, rode scripts/build_ios_core.sh para criar Frameworks/GBABridge.xcframework.
 name: GBAEmu
 
 options:
@@ -40,7 +40,7 @@ targets:
         INFOPLIST_FILE: App/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         SWIFT_OBJC_BRIDGING_HEADER: App/GBAEmu-Bridging-Header.h
-        HEADER_SEARCH_PATHS: "$(inherited) $(SRCROOT)/Bridge"
+        HEADER_SEARCH_PATHS: "$(inherited) $(SRCROOT)/../core/Bridge"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         ENABLE_BITCODE: NO

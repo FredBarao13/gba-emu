@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Compila o mGBA (só o núcleo) + a ponte C no Linux e roda Tests/test_gbab.c com uma ROM sintética.
-# Uso: scripts/test_linux.sh [grupo] [--asan]
+# Uso (a partir da pasta core/): scripts/test_linux.sh [grupo] [--asan]
 #   grupos: basic speed states cheats local swap resume net bye reset saves (vazio = todos)
 #   ra = só os testes do RetroAchievements (Tests/test_ra.c, com um servidor falso)
 # Precisa de: gcc, cmake, make, git, python3, clang + ld.lld + llvm-objcopy (para montar a ROM de teste).

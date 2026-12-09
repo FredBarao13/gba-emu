@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Testa no Linux a lógica dos botões na tela (App/Model/ControlsLayout.swift e LayoutRepository.swift).
+# Testa no Linux a lógica pura do app iOS (App/Model: layouts, saves, biblioteca, analógico, conquistas...).
 # Precisa do compilador Swift (swiftc). Use SWIFTC=/caminho/swiftc para indicar outro.
 set -euo pipefail
 cd "$(dirname "$0")/.."

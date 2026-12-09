@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Gera Frameworks/GBABridge.xcframework: o núcleo mGBA + a ponte C (Bridge/) para iPhone
+# Gera ios/Frameworks/GBABridge.xcframework: o núcleo mGBA + a ponte C (core/Bridge/) para iPhone
 # (arm64) e simulador (arm64 + x86_64).
 #
 # Precisa de um Mac com Xcode (e as ferramentas de linha de comando) e CMake:
 #   xcode-select --install && brew install cmake
-# Uso: scripts/build_ios_core.sh
+# Uso (a partir da pasta ios/): scripts/build_ios_core.sh
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
+CORE="$(cd "$HERE/../core" && pwd)"
 WORK="${GBAB_WORK:-$HERE/build/ios}"
 OUT="$HERE/Frameworks"
 MIN_IOS="${GBAB_MIN_IOS:-16.0}"
@@ -30,12 +31,12 @@ for tool in xcrun xcodebuild cmake lipo libtool git; do
 done
 
 MGBA="$WORK/mgba"
-"$HERE/scripts/fetch_mgba.sh" "$MGBA"
+"$CORE/scripts/fetch_mgba.sh" "$MGBA"
 # rcheevos: a biblioteca oficial do RetroAchievements (conquistas).
 RC_DIR="$WORK/rcheevos"
-"$HERE/scripts/fetch_rcheevos.sh" "$RC_DIR"
+"$CORE/scripts/fetch_rcheevos.sh" "$RC_DIR"
 # shellcheck source=rcheevos_sources.sh
-. "$HERE/scripts/rcheevos_sources.sh"
+. "$CORE/scripts/rcheevos_sources.sh"
 mkdir -p "$WORK" "$OUT"
 
 # build_slice <nome> <sdk: iphoneos|iphonesimulator> <arquitetura> <triple do clang>
@@ -70,8 +71,8 @@ build_slice() {
 	for src in gbab gbab_netlink; do
 		# shellcheck disable=SC2086
 		xcrun --sdk "$sdk_name" clang -target "$triple" -isysroot "$sdk" -std=gnu11 -O2 -fwrapv \
-			-Wall -Wextra -Wno-missing-field-initializers -DNDEBUG $defs $incs -I"$HERE/Bridge" \
-			-c "$HERE/Bridge/$src.c" -o "$dir/$src.o"
+			-Wall -Wextra -Wno-missing-field-initializers -DNDEBUG $defs $incs -I"$CORE/Bridge" \
+			-c "$CORE/Bridge/$src.c" -o "$dir/$src.o"
 	done
 
 	# Conquistas: a camada gbab_ra + o rcheevos (sem avisos: o código não é nosso).
@@ -85,7 +86,7 @@ build_slice() {
 	done
 	xcrun --sdk "$sdk_name" clang -target "$triple" -isysroot "$sdk" -std=gnu11 -O2 -fwrapv \
 		-Wall -Wextra -Wno-missing-field-initializers -DNDEBUG "${RC_DEFINES[@]}" "${RC_INCLUDES[@]}" \
-		-I"$HERE/Bridge" -c "$HERE/Bridge/gbab_ra.c" -o "$dir/gbab_ra.o"
+		-I"$CORE/Bridge" -c "$CORE/Bridge/gbab_ra.c" -o "$dir/gbab_ra.o"
 
 	libtool -static -o "$dir/libgbab.a" "$dir/cmake/libmgba.a" "$dir/gbab.o" "$dir/gbab_netlink.o" \
 		"$dir/gbab_ra.o" "${rc_objs[@]}" 2>/dev/null

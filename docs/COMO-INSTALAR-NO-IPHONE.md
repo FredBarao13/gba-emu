@@ -95,7 +95,7 @@ Faça o pareamento manual. Você vai criar um arquivo e levá-lo ao iPhone.
 1. No iloader > **Manage Pairing File**, use **Export** e salve o arquivo (termina em `.plist`) numa pasta nova, por exemplo `pareamento`.
 2. Separe o arquivo em dois. Isso é necessário porque as versões Nightly do SideStore recusam o arquivo "misto". Precisa do **Python**
    (Windows: https://www.python.org/downloads/, marque *Add Python to PATH* ao instalar; Mac e Linux: já vem instalado).
-   Baixe o script `scripts/split_pairing.py` deste repositório (abra o arquivo no GitHub e use o botão de baixar) e salve na mesma pasta.
+   Baixe o script `ios/scripts/split_pairing.py` deste repositório (abra o arquivo no GitHub e use o botão de baixar) e salve na mesma pasta.
    No terminal (Windows: *Prompt de Comando*; Mac: *Terminal*; Linux: terminal), entre na pasta e rode:
    - Windows: `python split_pairing.py arquivo.plist`
    - Mac e Linux: `python3 split_pairing.py arquivo.plist`
@@ -124,7 +124,7 @@ Faça o pareamento manual. Você vai criar um arquivo e levá-lo ao iPhone.
 
 ## Passo 7: colocar as ROMs e jogar
 No iPhone, copie os arquivos `.gba` dos seus jogos para o app **Arquivos** (iCloud Drive, AirDrop, e-mail etc.). Abra o **GBA Emu**, toque em **+**
-e escolha a ROM. Ela fica na tela inicial até você removê-la. Veja o **README** para os controles, cheats, save states, avanço rápido e link.
+e escolha a ROM. Ela fica na tela inicial até você removê-la. Veja o **[README do app iOS](../ios/README.md)** para os controles, cheats, save states, avanço rápido e link.
 
 ## Passo 8: manter o app funcionando (renovação a cada 7 dias)
 
@@ -184,4 +184,4 @@ Em repositório público o build é grátis e sem limite. Em privado, o plano gr
 3. O GitHub roda o build sozinho (de 10 a 25 minutos) e **anexa o `GBAEmu.ipa`** à release. É esse arquivo que o Passo 1 manda baixar.
 4. Para atualizar no futuro: atualize os arquivos, faça **Commit** e **Push** e publique uma nova release com outra etiqueta (`v1.1` etc.).
 5. Se o build falhar com "label not found" ou "image retired", troque `macos-15` por `macos-latest` em `.github/workflows/build-ios.yml`.
-Inclua o aviso de licença do mGBA (veja o README) se distribuir o app compilado.
+Inclua o aviso de licença do mGBA (veja o [README do app iOS](../ios/README.md)) se distribuir o app compilado.

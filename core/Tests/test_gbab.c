@@ -519,16 +519,10 @@ static void test_local_link(void) {
 	pump_start(&pa, a);
 	CHECK(wait_counter(a, 20, 8000) && wait_counter(b, 20, 8000), "no progress before link");
 
-	/* a game that is already in multi-play mode cannot be adopted: say so */
+	/* a game that is already in multi-play mode (real games sit in it even in the overworld)
+	 * is adopted: connecting first and entering the room afterwards must work */
 	tap(NULL, b, GBAB_KEY_SELECT);
 	CHECK(gbab_read32(b, A_LINKFLAG) == 1, "B entered link mode");
-	CHECK(gbab_link_local(a, b) == GBAB_ERR_BUSY, "link refused while B is in multi-play mode");
-	CHECK(gbab_link_status(a) == GBAB_LINK_NONE && gbab_link_status(b) == GBAB_LINK_NONE, "nothing linked after refusal");
-	uint32_t fa0 = gbab_frame_count(a), fb0 = gbab_frame_count(b);
-	sleep_ms(300);
-	CHECK(gbab_frame_count(a) > fa0 + 5 && gbab_frame_count(b) > fb0 + 5, "both keep running after the refusal");
-	tap(NULL, b, GBAB_KEY_START); /* leave the cable club */
-	CHECK(gbab_read32(b, A_LINKFLAG) == 0, "B left link mode");
 
 	CHECK(gbab_link_local(a, a) == GBAB_ERR_STATE, "self link refused");
 	CHECK(gbab_link_local(a, b) == GBAB_OK, "link_local");
@@ -537,8 +531,8 @@ static void test_local_link(void) {
 	CHECK(gbab_state_save(a, "/tmp/should_not_exist.ss") == GBAB_ERR_STATE, "save state refused while linked");
 
 	/* both players walk into the cable club (serial-interrupt driven, like the games) */
-	tap(a, b, LINK_IRQ);
-	CHECK(gbab_read32(a, A_LINKFLAG) == 2 && gbab_read32(b, A_LINKFLAG) == 2, "both in interrupt link mode");
+	tap(a, NULL, LINK_POLL);
+	CHECK(gbab_read32(a, A_LINKFLAG) == 1 && gbab_read32(b, A_LINKFLAG) == 1, "both in poll link mode (B was already in it when linked)");
 	int64_t deadline = now_ms() + 10000;
 	while (now_ms() < deadline && (gbab_read32(a, A_COUNT) < 30 || gbab_read32(b, A_COUNT) < 30)) {
 		sleep_ms(20);
@@ -587,8 +581,7 @@ static void test_local_link(void) {
 
 	gbab_unlink_local(a, b);
 	CHECK(gbab_link_status(a) == GBAB_LINK_NONE && gbab_link_status(b) == GBAB_LINK_NONE, "status NONE after unlink");
-	fa0 = gbab_frame_count(a);
-	fb0 = gbab_frame_count(b);
+	uint32_t fa0 = gbab_frame_count(a), fb0 = gbab_frame_count(b);
 	sleep_ms(600);
 	CHECK(gbab_frame_count(a) > fa0 + 10 && gbab_frame_count(b) > fb0 + 10, "both keep running after unlink");
 	uint32_t before = gbab_read32(a, A_COUNT);
@@ -598,10 +591,7 @@ static void test_local_link(void) {
 	remove("/tmp/gbab_after_unlink.ss");
 
 	/* link again: the games are still in the cable club, so they must leave it first */
-	CHECK(gbab_link_local(a, b) == GBAB_ERR_BUSY, "relink refused while still in multi-play mode");
-	tap(a, b, GBAB_KEY_START);
-	CHECK(gbab_link_local(a, b) == GBAB_OK, "relink");
-	tap(a, b, LINK_POLL);
+	CHECK(gbab_link_local(a, b) == GBAB_OK, "relink while both are still in multi-play mode");
 	deadline = now_ms() + 8000;
 	while (now_ms() < deadline && (gbab_read32(a, A_COUNT) < 20 || gbab_read32(b, A_COUNT) < 20)) {
 		sleep_ms(20);

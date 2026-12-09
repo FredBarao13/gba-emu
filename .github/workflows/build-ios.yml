@@ -9,6 +9,10 @@ on:
   workflow_dispatch:
   push:
     branches: [main, master]
+    paths:
+      - "ios/**"
+      - "core/**"
+      - ".github/workflows/build-ios.yml"
   release:
     types: [published]
 
@@ -18,6 +22,8 @@ permissions:
 defaults:
   run:
     shell: bash
+    # O app iOS fica na pasta ios/ (o código C compartilhado fica em core/).
+    working-directory: ios
 
 jobs:
   build:
@@ -33,7 +39,7 @@ jobs:
         run: |
           mkdir -p build
           # Arquivos enviados pelo Windows perdem a permissão de execução.
-          chmod +x scripts/*.sh
+          chmod +x scripts/*.sh ../core/scripts/*.sh
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
           cmake --version
@@ -74,7 +80,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: GBAEmu-ipa
-          path: build/ipa/GBAEmu.ipa
+          path: ios/build/ipa/GBAEmu.ipa
           if-no-files-found: error
 
       - name: Anexar o .ipa à release (só quando a execução vem de uma release)
@@ -100,6 +106,6 @@ jobs:
         with:
           name: logs
           path: |
-            build/*.log
-            build/ios/*.log
+            ios/build/*.log
+            ios/build/ios/*.log
           if-no-files-found: ignore
